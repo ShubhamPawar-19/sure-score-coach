@@ -1,0 +1,6 @@
+{
+  "name": "Sure Score Coach",
+  "description": "Understand your credit. Take control. Improve with confidence. An AI-assisted credit health analysis, action plan, dispute assistant, and progress tracking platform for Indian borrowers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

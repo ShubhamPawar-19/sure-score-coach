@@ -1,0 +1,15 @@
+export {
+  deletePrivateFile,
+  getActiveStorageStatus,
+  getPrivateStorageProvider,
+  getStorageProviderPreference,
+  isSupabaseStorageConfigured,
+  LocalPrivateStorageAdapter,
+  readPrivateFile,
+  resetStorageProviderCache,
+  savePrivateFile,
+  SupabasePrivateStorageAdapter,
+  type PrivateStorageProvider,
+  type StorageNamespace,
+  type StoredFileMeta,
+} from '../storage/index.ts';

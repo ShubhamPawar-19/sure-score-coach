@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+dist-server/
+coverage/
+test-results/
+playwright-report/
+.DS_Store
+*.log
+.env*
+!.env.example
+.private_uploads/
+
+supabase-ca.crt
+
+# Google AI Studio temporary artifacts
+.aistudio/
