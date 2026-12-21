@@ -158,6 +158,41 @@ export const profilePatchSchema = z.object({
     .optional(),
 });
 
+const financialAmountSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(1_000_000_000_000)
+  .nullable()
+  .optional();
+
+export const financialProfileUpsertSchema = z
+  .object({
+    monthlyNetIncome: financialAmountSchema,
+    monthlyEssentialExpenses: financialAmountSchema,
+    monthlyLoanEmis: financialAmountSchema,
+    monthlyCreditCardMinimums: financialAmountSchema,
+    monthlyOtherMandatoryPayments: financialAmountSchema,
+    emergencySavings: financialAmountSchema,
+    monthlySafetyReserve: financialAmountSchema,
+
+    incomeType: z
+      .enum(['salaried', 'self_employed', 'variable', 'other'])
+      .nullable()
+      .optional(),
+
+    incomeStability: z
+      .enum(['stable', 'variable', 'seasonal'])
+      .nullable()
+      .optional(),
+
+    currency: z.literal('INR').optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.values(data).some((value) => value !== undefined),
+    { message: 'Provide at least one financial profile field.' }
+  );
 export const creditHealthCheckSchema = z.object({
   sessionId: z.string().min(4).max(80).default('anon'),
   approximateScore: z.enum(['below_600', '600_679', '680_749', '750_plus', 'unsure']),

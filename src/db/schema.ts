@@ -100,6 +100,35 @@ export const userProfiles = pgTable('user_profiles', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const financialProfiles = pgTable(
+  'financial_profiles',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull()
+      .unique(),
+
+    // All amounts are whole INR amounts. Null means "not provided".
+    monthlyNetIncome: bigint('monthly_net_income', { mode: 'number' }),
+    monthlyEssentialExpenses: bigint('monthly_essential_expenses', { mode: 'number' }),
+    monthlyLoanEmis: bigint('monthly_loan_emis', { mode: 'number' }),
+    monthlyCreditCardMinimums: bigint('monthly_credit_card_minimums', { mode: 'number' }),
+    monthlyOtherMandatoryPayments: bigint('monthly_other_mandatory_payments', { mode: 'number' }),
+    emergencySavings: bigint('emergency_savings', { mode: 'number' }),
+    monthlySafetyReserve: bigint('monthly_safety_reserve', { mode: 'number' }),
+
+    incomeType: text('income_type'), // salaried | self_employed | variable | other
+    incomeStability: text('income_stability'), // stable | variable | seasonal
+
+    currency: text('currency').default('INR').notNull(),
+    lastReviewedAt: timestamp('last_reviewed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('financial_profiles_user_idx').on(t.userId)]
+);
+
 export const creditReports = pgTable(
   'credit_reports',
   {

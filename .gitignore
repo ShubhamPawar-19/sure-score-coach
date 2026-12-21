@@ -15,3 +15,5 @@ supabase-ca.crt
 
 # Google AI Studio temporary artifacts
 .aistudio/
+
+prod-ca-2021.crt
