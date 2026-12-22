@@ -16,6 +16,7 @@ import {
   creditProgressSnapshots,
   creditReports,
   disputes,
+  financialProfiles,
   notifications,
   recommendations,
   reminders,
@@ -66,6 +67,7 @@ import {
   creditHealthCheckSchema,
   disputeCreateSchema,
   disputePatchSchema,
+  financialProfileUpsertSchema,
   manualReportSchema,
   onboardingSchema,
   profilePatchSchema,
@@ -370,6 +372,67 @@ app.post('/api/onboarding', requireAuth, async (req: AuthRequest, res) => {
     res.json({ profile });
   } catch {
     res.status(500).json({ error: 'Failed to save onboarding details.' });
+  }
+});
+
+// Optional financial profile used for affordability-aware recommendations.
+app.get('/api/financial-profile', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await resolveCurrentUser(req);
+    if (!user) return void res.status(401).json({ error: 'Unauthorized' });
+
+    const [profile] = await db
+      .select()
+      .from(financialProfiles)
+      .where(eq(financialProfiles.userId, user.id))
+      .limit(1);
+
+    res.json({ profile: profile ?? null });
+  } catch {
+    res.status(500).json({ error: 'Failed to retrieve financial profile.' });
+  }
+});
+
+app.put('/api/financial-profile', requireAuth, async (req: AuthRequest, res) => {
+  const parsed = financialProfileUpsertSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid financial profile values.',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const user = await resolveCurrentUser(req);
+    if (!user) return void res.status(401).json({ error: 'Unauthorized' });
+
+    const now = new Date();
+
+    const updates: Partial<typeof financialProfiles.$inferInsert> = {
+      ...parsed.data,
+      updatedAt: now,
+      lastReviewedAt: now,
+    };
+
+    const [profile] = await db
+      .insert(financialProfiles)
+      .values({
+        userId: user.id,
+        ...parsed.data,
+        updatedAt: now,
+        lastReviewedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: financialProfiles.userId,
+        set: updates,
+      })
+      .returning();
+
+    res.json({ profile });
+  } catch {
+    res.status(500).json({ error: 'Failed to save financial profile.' });
   }
 });
 
