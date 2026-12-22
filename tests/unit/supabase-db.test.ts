@@ -1,3 +1,4 @@
+
 import fs from 'fs';
 import path from 'path';
 import { PGlite } from '@electric-sql/pglite';
@@ -60,6 +61,7 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
     const localDefault = resolveDatabaseConfig({
       DATABASE_URL: 'postgresql://postgres:localpw@127.0.0.1:5432/surescore',
     });
+
     expect(localDefault.summary.sslEnabled).toBe(false);
     expect(localDefault.poolConfig.ssl).toBe(false);
 
@@ -69,6 +71,7 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
       DATABASE_SSL: 'true',
       DATABASE_CA_CERT: '-----BEGIN CERTIFICATE-----\\nTESTCERT\\n-----END CERTIFICATE-----',
     });
+
     expect(withCa.summary.sslEnabled).toBe(true);
     expect(withCa.poolConfig.ssl).toEqual({
       rejectUnauthorized: true,
@@ -119,6 +122,7 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
 
   it('fails clearly on missing or malformed database configuration without leaking credentials', () => {
     expect(() => resolveDatabaseConfig({})).toThrow(/DATABASE_URL/);
+
     expect(() =>
       resolveDatabaseConfig({ DATABASE_URL: 'mysql://user:topsecret@host/db' })
     ).toThrow(/postgresql:\/\//);
@@ -133,7 +137,7 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
 });
 
 describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation)', () => {
-  it('applies 0000_initial_schema.sql and 0001_supabase_rls_lockdown.sql cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
+  it('applies migrations 0000, 0001, and 0002 cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
     const pglite = new PGlite();
     const db = drizzle(pglite, { schema });
 
@@ -142,23 +146,36 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
         path.resolve(process.cwd(), 'drizzle/0000_initial_schema.sql'),
         'utf8'
       );
+
       const m1 = fs.readFileSync(
         path.resolve(process.cwd(), 'drizzle/0001_supabase_rls_lockdown.sql'),
+        'utf8'
+      );
+
+      const m2 = fs.readFileSync(
+        path.resolve(process.cwd(), 'drizzle/0002_soft_ender_wiggin.sql'),
         'utf8'
       );
 
       for (const stmt of splitDrizzleStatements(m0)) {
         await pglite.exec(stmt);
       }
+
       for (const stmt of splitDrizzleStatements(m1)) {
         await pglite.exec(stmt);
       }
 
-      // Confirm all 15 public tables exist and have RLS enabled with zero anon policies
+      for (const stmt of splitDrizzleStatements(m2)) {
+        await pglite.exec(stmt);
+      }
+
+      // Confirm all 16 public tables exist and have RLS enabled.
       const tableRes = await pglite.query<{ tablename: string; rowsecurity: boolean }>(
         `SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;`
       );
-      expect(tableRes.rows.length).toBe(15);
+
+      expect(tableRes.rows.length).toBe(16);
+
       for (const row of tableRes.rows) {
         expect(row.rowsecurity).toBe(true);
       }
@@ -166,18 +183,47 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
       const policyRes = await pglite.query<{ count: string }>(
         `SELECT COUNT(*)::text AS count FROM pg_policies WHERE schemaname = 'public';`
       );
+
       expect(policyRes.rows[0].count).toBe('0');
 
-      // Insert two users and verify relationships + cross-user isolation
+      // Insert two users.
       const [userA] = await db
         .insert(schema.users)
         .values({ uid: 'uid-a', email: 'a@example.com', name: 'User A' })
         .returning();
+
       const [userB] = await db
         .insert(schema.users)
         .values({ uid: 'uid-b', email: 'b@example.com', name: 'User B' })
         .returning();
 
+      // Create User A's financial profile.
+      const [profileA] = await db
+        .insert(schema.financialProfiles)
+        .values({
+          userId: userA.id,
+          monthlyNetIncome: 75000,
+          monthlyEssentialExpenses: 25000,
+          currency: 'INR',
+        })
+        .returning();
+
+      expect(profileA.userId).toBe(userA.id);
+
+      // User B's userId-scoped query cannot read User A's financial profile.
+      const bProfiles = await db
+        .select()
+        .from(schema.financialProfiles)
+        .where(
+          and(
+            eq(schema.financialProfiles.id, profileA.id),
+            eq(schema.financialProfiles.userId, userB.id)
+          )
+        );
+
+      expect(bProfiles).toEqual([]);
+
+      // Create User A's credit report.
       const [reportA] = await db
         .insert(schema.creditReports)
         .values({
@@ -191,6 +237,7 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
         })
         .returning();
 
+      // Create an account associated with the report.
       const [accA] = await db
         .insert(schema.creditAccounts)
         .values({
@@ -206,30 +253,50 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
         })
         .returning();
 
-      // User B query scoped by userId cannot read User A's report or account
+      // User B cannot read User A's report or account through scoped queries.
       const bReports = await db
         .select()
         .from(schema.creditReports)
-        .where(and(eq(schema.creditReports.id, reportA.id), eq(schema.creditReports.userId, userB.id)));
+        .where(
+          and(
+            eq(schema.creditReports.id, reportA.id),
+            eq(schema.creditReports.userId, userB.id)
+          )
+        );
+
       expect(bReports).toEqual([]);
 
       const bAccounts = await db
         .select()
         .from(schema.creditAccounts)
-        .where(and(eq(schema.creditAccounts.id, accA.id), eq(schema.creditAccounts.userId, userB.id)));
+        .where(
+          and(
+            eq(schema.creditAccounts.id, accA.id),
+            eq(schema.creditAccounts.userId, userB.id)
+          )
+        );
+
       expect(bAccounts).toEqual([]);
 
-      // Cascading delete removes dependent rows when user is deleted
+      // Deleting User A cascades to all dependent records.
       await db.delete(schema.users).where(eq(schema.users.id, userA.id));
+
+      const remainingProfile = await db
+        .select()
+        .from(schema.financialProfiles)
+        .where(eq(schema.financialProfiles.id, profileA.id));
+
       const remainingReports = await db
         .select()
         .from(schema.creditReports)
         .where(eq(schema.creditReports.id, reportA.id));
+
       const remainingAccounts = await db
         .select()
         .from(schema.creditAccounts)
         .where(eq(schema.creditAccounts.id, accA.id));
 
+      expect(remainingProfile).toEqual([]);
       expect(remainingReports).toEqual([]);
       expect(remainingAccounts).toEqual([]);
     } finally {

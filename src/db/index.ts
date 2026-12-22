@@ -309,6 +309,29 @@ CREATE TABLE IF NOT EXISTS user_profiles (
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
+-- Financial profile used for affordability-aware recommendations.
+CREATE TABLE IF NOT EXISTS financial_profiles (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  monthly_net_income BIGINT,
+  monthly_essential_expenses BIGINT,
+  monthly_loan_emis BIGINT,
+  monthly_credit_card_minimums BIGINT,
+  monthly_other_mandatory_payments BIGINT,
+  emergency_savings BIGINT,
+  monthly_safety_reserve BIGINT,
+  income_type TEXT,
+  income_stability TEXT,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  last_reviewed_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS financial_profiles_user_idx
+  ON financial_profiles(user_id);
+
+ALTER TABLE financial_profiles ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS credit_reports (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
