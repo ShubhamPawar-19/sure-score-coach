@@ -66,7 +66,7 @@ export function ReportsPage({ onReportChanged, config }: ReportsPageProps) {
 
   // Manual form state
   const [bureau, setBureau] = useState<'CIBIL' | 'Experian' | 'CRIF' | 'Equifax'>('CIBIL');
-  const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reportDate, setReportDate] = useState('');
   const [score, setScore] = useState('');
   const [draftAccounts, setDraftAccounts] = useState<DraftAccount[]>([emptyAccount()]);
   const [savingManual, setSavingManual] = useState(false);

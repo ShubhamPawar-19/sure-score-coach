@@ -133,7 +133,7 @@ export function ExtractionReviewPanel({
   const [bureau, setBureau] = useState<'CIBIL' | 'Experian' | 'CRIF' | 'Equifax' | 'Unknown'>(
     'CIBIL'
   );
-  const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reportDate, setReportDate] = useState('');
   const [score, setScore] = useState('');
   const [accounts, setAccounts] = useState<EditableAccount[]>([]);
   const [enquiries, setEnquiries] = useState<EditableEnquiry[]>([]);
@@ -156,7 +156,7 @@ export function ExtractionReviewPanel({
             ? (r.bureau as 'CIBIL' | 'Experian' | 'CRIF' | 'Equifax')
             : 'Unknown'
         );
-        setReportDate(r.reportDate || new Date().toISOString().slice(0, 10));
+        setReportDate(r.reportDate ?? '');
         setScore(numToInput(r.score));
         const loadedAccounts: CreditAccountRow[] = json.accounts ?? [];
         setAccounts(
@@ -251,7 +251,7 @@ export function ExtractionReviewPanel({
     try {
       const payload = {
         bureau,
-        reportDate,
+        reportDate: reportDate || null,
         score: scoreNum,
         accounts: validAccounts.map((a) => {
           const validMonths = a.paymentMonths

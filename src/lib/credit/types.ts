@@ -61,7 +61,7 @@ export interface NormalizedEnquiry {
 export interface NormalizedReport {
   id?: number;
   bureau: BureauName;
-  reportDate: string; // YYYY-MM-DD
+  reportDate: string | null; // YYYY-MM-DD; null when unavailable
   score: number | null;
   scoreRange: string;
   reportIdentifier: string | null;
@@ -140,7 +140,7 @@ export interface GeneratedRecommendation {
 export interface AnalysisSummary {
   score: number | null;
   bureau: BureauName;
-  reportDate: string;
+  reportDate: string | null;
   utilization: UtilizationMetrics;
   activeAccounts: number;
   closedAccounts: number;
@@ -157,8 +157,8 @@ export interface AnalysisSummary {
 }
 
 export interface ReportComparison {
-  previousReportDate: string;
-  latestReportDate: string;
+  previousReportDate: string | null;
+  latestReportDate: string | null;
   scoreChange: number | null;
   utilizationChange: number | null;
   overdueAccountChange: number;

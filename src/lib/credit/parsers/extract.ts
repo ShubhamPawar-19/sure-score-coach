@@ -262,7 +262,7 @@ export async function extractCreditReportFromPdf(buffer: Buffer): Promise<Extrac
     bureau,
     extractedReport: normalizeReport({
       bureau,
-      reportDate: reportDate ?? new Date().toISOString().slice(0, 10),
+      reportDate,
       score,
       extractionConfidence: Number(Math.min(0.95, confidence).toFixed(2)),
       accounts,

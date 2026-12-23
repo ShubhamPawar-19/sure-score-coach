@@ -152,7 +152,7 @@ export function ScoreDisplay({
   score: number | null;
   bureau: string;
   scoreRange: string;
-  reportDate: string;
+  reportDate: string | null;
   sourceLabel: string;
   delta?: number | null;
 }) {
@@ -192,7 +192,7 @@ export function ScoreDisplay({
 
         <p className={`mt-2 text-xs font-medium ${band.tone}`}>
           {band.label}
-          <span className="font-normal text-[#707B75]"> · Reported {reportDate}</span>
+          <span className="font-normal text-[#707B75]"> · Reported {reportDate ?? 'Date unavailable'}</span>
         </p>
       </div>
 

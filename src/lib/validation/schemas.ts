@@ -63,7 +63,11 @@ export const manualEnquirySchema = z.object({
 
 export const manualReportSchema = z.object({
   bureau: z.enum(['CIBIL', 'Experian', 'CRIF', 'Equifax', 'Unknown']).default('CIBIL'),
-  reportDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reportDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   score: z.number().int().min(300).max(900).optional().nullable(),
   scoreRange: z.string().default('300-900'),
   accounts: z.array(manualAccountSchema).min(1).max(50),

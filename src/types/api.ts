@@ -33,7 +33,7 @@ export interface CreditReportRow {
   id: number;
   userId: number;
   bureau: string;
-  reportDate: string;
+  reportDate: string | null;
   uploadedFileId: string | null;
   originalFileName: string | null;
   uploadMethod: 'pdf' | 'demo' | 'manual' | string;

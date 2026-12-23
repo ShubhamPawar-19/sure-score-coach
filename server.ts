@@ -750,7 +750,7 @@ app.post('/api/reports/manual', requireAuth, requireUploadsAllowed, async (req: 
     const { bureau, reportDate, score, scoreRange, accounts, enquiries } = parsed.data;
     const report = await createReportWithChildren(user.id, {
       bureau,
-      reportDate,
+      reportDate: reportDate ?? null,
       score: score ?? null,
       scoreRange,
       uploadMethod: 'manual',
@@ -769,7 +769,7 @@ app.post('/api/reports/manual', requireAuth, requireUploadsAllowed, async (req: 
         outstandingBalance: a.outstandingBalance ?? null,
         overdueAmount: a.overdueAmount ?? null,
         emiAmount: a.emiAmount ?? null,
-        lastReportedAt: reportDate,
+        lastReportedAt: a.lastReportedAt ?? null,
         paymentHistory: null,
         missedPaymentCount: a.missedPaymentCount ?? null,
         maxDpd: a.maxDpd ?? null,
@@ -861,7 +861,7 @@ app.post('/api/reports/:id/confirm', requireAuth, async (req: AuthRequest, res) 
         outstandingBalance: a.outstandingBalance ?? null,
         overdueAmount: a.overdueAmount ?? null,
         emiAmount: a.emiAmount ?? null,
-        lastReportedAt: a.lastReportedAt ?? reportDate,
+        lastReportedAt: a.lastReportedAt ?? null,
         paymentHistory: a.paymentHistory ?? null,
         missedPaymentCount: a.missedPaymentCount ?? null,
         maxDpd: a.maxDpd ?? null,

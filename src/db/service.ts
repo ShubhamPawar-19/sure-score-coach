@@ -288,7 +288,7 @@ export async function runAndPersistAnalysis(
         totalRevolvingBalance: analysis.utilization.totalRevolvingBalance,
         recentEnquiries: analysis.recentEnquiries90d,
         isDemo: reportRow.isDemo,
-        snapshotDate: reportRow.reportDate,
+        snapshotDate: new Date().toISOString().slice(0, 10),
       });
     }
 
@@ -312,7 +312,7 @@ export async function createReportWithChildren(
   userId: number,
   data: {
     bureau: string;
-    reportDate: string;
+    reportDate: string | null;
     score: number | null;
     scoreRange?: string;
     reportIdentifier?: string | null;
@@ -504,7 +504,7 @@ export async function getDashboardData(userId: number) {
       .select()
       .from(creditReports)
       .where(eq(creditReports.userId, userId))
-      .orderBy(desc(creditReports.reportDate), desc(creditReports.id));
+      .orderBy(desc(creditReports.createdAt), desc(creditReports.id));
 
     const snapshots = await db
       .select()
@@ -591,7 +591,7 @@ export async function getDashboardData(userId: number) {
         id: `report-${r.id}`,
         type: 'report',
         title: `${r.bureau} report ${r.isDemo ? '(Demo)' : r.extractionStatus === 'completed' ? 'confirmed' : 'awaiting review'}`,
-        date: r.reportDate,
+        date: r.createdAt.toISOString().slice(0, 10),
         detail: r.score !== null ? `Score ${r.score} · ${r.uploadMethod}` : `Method: ${r.uploadMethod}`,
       });
     }

@@ -137,7 +137,7 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
 });
 
 describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation)', () => {
-  it('applies migrations 0000, 0001, and 0002 cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
+  it('applies migrations 0000 through 0003 cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
     const pglite = new PGlite();
     const db = drizzle(pglite, { schema });
 
@@ -157,6 +157,11 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
         'utf8'
       );
 
+      const m3 = fs.readFileSync(
+  path.resolve(process.cwd(), 'drizzle/0003_allow_unknown_report_date.sql'),
+  'utf8'
+);
+
       for (const stmt of splitDrizzleStatements(m0)) {
         await pglite.exec(stmt);
       }
@@ -168,6 +173,21 @@ describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation
       for (const stmt of splitDrizzleStatements(m2)) {
         await pglite.exec(stmt);
       }
+
+      for (const stmt of splitDrizzleStatements(m3)) {
+  await pglite.exec(stmt);
+}
+
+// Verify report_date is nullable after migration 0003.
+const reportDateColumn = await pglite.query<{ is_nullable: string }>(
+  `SELECT is_nullable
+   FROM information_schema.columns
+   WHERE table_schema = 'public'
+     AND table_name = 'credit_reports'
+     AND column_name = 'report_date';`
+);
+
+expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
 
       // Confirm all 16 public tables exist and have RLS enabled.
       const tableRes = await pglite.query<{ tablename: string; rowsecurity: boolean }>(

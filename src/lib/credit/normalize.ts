@@ -74,24 +74,44 @@ export function normalizeOwnership(raw: unknown): OwnershipType {
 
 export function normalizeDateString(raw: unknown): string | null {
   if (!raw || typeof raw !== 'string') return null;
+
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
+  function validIsoDate(year: number, month: number, day: number): string | null {
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+
+    return [
+      String(year).padStart(4, '0'),
+      String(month).padStart(2, '0'),
+      String(day).padStart(2, '0'),
+    ].join('-');
+  }
+
   // YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (iso) {
+    return validIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  }
 
   // DD-MM-YYYY or DD/MM/YYYY
   const dmy = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+
   if (dmy) {
-    const [, d, m, y] = dmy;
-    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const [, day, month, year] = dmy;
+
+    return validIsoDate(Number(year), Number(month), Number(day));
   }
 
-  // Fallback native parse
-  const parsed = Date.parse(trimmed);
-  if (!Number.isNaN(parsed)) {
-    return new Date(parsed).toISOString().slice(0, 10);
-  }
   return null;
 }
 
@@ -178,7 +198,7 @@ export function normalizeReport(input: {
   return {
     id: input.id,
     bureau: normalizeBureau(input.bureau),
-    reportDate: normalizeDateString(input.reportDate) ?? new Date().toISOString().slice(0, 10),
+    reportDate: normalizeDateString(input.reportDate),
     score: validScore,
     scoreRange: input.scoreRange ?? '300-900',
     reportIdentifier: input.reportIdentifier ?? null,

@@ -137,7 +137,7 @@ export const creditReports = pgTable(
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     bureau: text('bureau').notNull(), // CIBIL | Experian | CRIF | Equifax | Unknown
-    reportDate: text('report_date').notNull(), // YYYY-MM-DD
+    reportDate: text('report_date'), // YYYY-MM-DD; null when unavailable
     uploadedFileId: text('uploaded_file_id'),
     originalFileName: text('original_file_name'),
     fileHash: text('file_hash'),

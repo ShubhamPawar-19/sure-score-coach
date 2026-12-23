@@ -102,7 +102,7 @@ export function CreditHealthPage({ data, loading, onNavigate, onRefresh }: Credi
       <PageHeader
         title="Credit Health"
         meta={`Data completeness ${analysis.dataQualityScore}%`}
-        description={`${latestReport.bureau} report dated ${latestReport.reportDate} · ${formatReportSourceLabel(latestReport.uploadMethod, latestReport.isDemo)}`}
+        description={`${latestReport.bureau} report dated ${latestReport.reportDate ?? 'Date unavailable'} · ${formatReportSourceLabel(latestReport.uploadMethod, latestReport.isDemo)}`}
         demoNotice={
           latestReport.isDemo ? 'Demo dataset · Fictional accounts for walkthrough purposes.' : null
         }
