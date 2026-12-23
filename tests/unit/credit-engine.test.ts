@@ -145,6 +145,37 @@ describe('Full report analysis & comparison', () => {
     expect(result.recommendations.some((r) => r.priority === 'high')).toBe(true);
   });
 
+  it('preserves unknown extraction confidence instead of inventing a percentage', () => {
+  const missing = normalizeReport({
+    bureau: 'CIBIL',
+    score: 750,
+    accounts: [],
+  });
+
+  const explicitNull = normalizeReport({
+    bureau: 'CIBIL',
+    extractionConfidence: null,
+    accounts: [],
+  });
+
+  const zero = normalizeReport({
+    bureau: 'CIBIL',
+    extractionConfidence: 0,
+    accounts: [],
+  });
+
+  const valid = normalizeReport({
+    bureau: 'CIBIL',
+    extractionConfidence: 0.85,
+    accounts: [],
+  });
+
+  expect(missing.extractionConfidence).toBeNull();
+  expect(explicitNull.extractionConfidence).toBeNull();
+  expect(zero.extractionConfidence).toBe(0);
+  expect(valid.extractionConfidence).toBe(0.85);
+});
+
   it('compares two reports factually without single-cause claims', () => {
     const diff = compareReports(DEMO_PREVIOUS_REPORT, DEMO_LATEST_REPORT);
     expect(diff.scoreChange).toBe(14);

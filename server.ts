@@ -755,7 +755,7 @@ app.post('/api/reports/manual', requireAuth, requireUploadsAllowed, async (req: 
       scoreRange,
       uploadMethod: 'manual',
       extractionStatus: 'processing',
-      extractionConfidence: 0.9,
+      extractionConfidence: null,
       isDemo: false,
       dataQualityNotes: ['Entered manually by the user — figures not independently verified by a bureau.'],
       accounts: accounts.map((a) => ({
@@ -831,13 +831,13 @@ app.post('/api/reports/:id/confirm', requireAuth, async (req: AuthRequest, res) 
     await db
       .update(creditReports)
       .set({
-        bureau,
-        reportDate,
-        score: score ?? null,
-        extractionConfidence: 0.92,
-        dataQualityNotes: confirmedNotes,
-        updatedAt: new Date(),
-      })
+  bureau,
+  reportDate: reportDate ?? null,
+  score: score ?? null,
+  // Preserve the original extraction confidence.
+  dataQualityNotes: confirmedNotes,
+  updatedAt: new Date(),
+})
       .where(and(eq(creditReports.id, reportId), eq(creditReports.userId, user.id)));
 
     await db

@@ -65,7 +65,7 @@ export interface NormalizedReport {
   score: number | null;
   scoreRange: string;
   reportIdentifier: string | null;
-  extractionConfidence: number;
+  extractionConfidence: number | null;
   accounts: NormalizedAccount[];
   enquiries: NormalizedEnquiry[];
   dataQualityNotes: string[];

@@ -144,7 +144,7 @@ export async function loadNormalizedReportById(
       score: reportRow.score,
       scoreRange: reportRow.scoreRange,
       reportIdentifier: reportRow.reportIdentifier,
-      extractionConfidence: reportRow.extractionConfidence ?? 0.7,
+      extractionConfidence: reportRow.extractionConfidence,
       dataQualityNotes: reportRow.dataQualityNotes,
       isDemo: reportRow.isDemo,
       accounts: accounts.map((a) => ({
@@ -318,7 +318,7 @@ export async function createReportWithChildren(
     reportIdentifier?: string | null;
     uploadMethod: 'pdf' | 'demo' | 'manual';
     extractionStatus: string;
-    extractionConfidence: number;
+    extractionConfidence: number | null;
     uploadedFileId?: string | null;
     originalFileName?: string | null;
     fileHash?: string | null;

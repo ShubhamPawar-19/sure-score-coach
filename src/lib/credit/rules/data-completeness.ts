@@ -45,7 +45,10 @@ export function evaluateDataCompleteness(report: NormalizedReport): {
     }
   }
 
-  if (report.extractionConfidence < 0.7) {
+  if (
+  report.extractionConfidence !== null &&
+  report.extractionConfidence < 0.7
+) {
     warnings.push('Extraction confidence is below 70%. Please review and verify every account figure.');
     penalty += 15;
   }

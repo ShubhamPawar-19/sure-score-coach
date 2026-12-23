@@ -268,7 +268,7 @@ export function ExtractionReviewPanel({
             accountStatus: a.accountStatus,
             openedAt: a.openedAt.trim() || null,
             closedAt: a.closedAt.trim() || null,
-            lastReportedAt: a.lastReportedAt.trim() || reportDate,
+            lastReportedAt: a.lastReportedAt.trim() || null,
             creditLimit: inputToNullableInt(a.creditLimit),
             sanctionedAmount: inputToNullableInt(a.sanctionedAmount),
             outstandingBalance: inputToNullableInt(a.outstandingBalance),
@@ -321,9 +321,9 @@ export function ExtractionReviewPanel({
       </div>
     );
   }
-
-  const confidence = report?.extractionConfidence ?? 0;
-  const isLowConfidence = confidence < 0.7;
+const confidence = report?.extractionConfidence ?? null;
+const isLowConfidence = confidence !== null && confidence < 0.7;
+const confidenceUnavailable = confidence === null;
   const missingScore = score.trim() === '';
   const flaggedCount =
     (missingScore ? 1 : 0) +
@@ -355,7 +355,7 @@ export function ExtractionReviewPanel({
                 isLowConfidence ? 'text-[#9A5B13] font-semibold' : 'text-[#202925]'
               }`}
             >
-              {Math.round(confidence * 100)}%
+              {confidence === null ? 'Unknown' : `${Math.round(confidence * 100)}%`}
             </span>
             {flaggedCount > 0 && (
               <>
@@ -378,7 +378,7 @@ export function ExtractionReviewPanel({
         </button>
       </div>
 
-      {(isLowConfidence || (report?.dataQualityNotes ?? []).length > 0) && (
+      {(isLowConfidence || confidenceUnavailable || (report?.dataQualityNotes ?? []).length > 0) && (
         <div className="rounded-lg border border-[#EDD8B4] bg-[#FBF4E8] p-4 space-y-1.5 text-xs text-[#9A5B13]">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" />

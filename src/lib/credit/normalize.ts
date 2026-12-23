@@ -186,7 +186,7 @@ export function normalizeReport(input: {
   score?: unknown;
   scoreRange?: string;
   reportIdentifier?: string | null;
-  extractionConfidence?: number;
+  extractionConfidence?: number | null;
   accounts?: Array<Partial<NormalizedAccount> & { lenderName: string }>;
   enquiries?: Array<Partial<NormalizedEnquiry> & { lenderName: string }>;
   dataQualityNotes?: string[];
@@ -203,9 +203,10 @@ export function normalizeReport(input: {
     scoreRange: input.scoreRange ?? '300-900',
     reportIdentifier: input.reportIdentifier ?? null,
     extractionConfidence:
-      typeof input.extractionConfidence === 'number'
-        ? Math.max(0, Math.min(1, input.extractionConfidence))
-        : 0.7,
+  typeof input.extractionConfidence === 'number' &&
+  Number.isFinite(input.extractionConfidence)
+    ? Math.max(0, Math.min(1, input.extractionConfidence))
+    : null,
     accounts: (input.accounts ?? []).map(normalizeAccount),
     enquiries: (input.enquiries ?? []).map(normalizeEnquiry),
     dataQualityNotes: Array.isArray(input.dataQualityNotes) ? input.dataQualityNotes : [],
