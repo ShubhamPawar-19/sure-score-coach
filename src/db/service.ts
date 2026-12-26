@@ -10,6 +10,7 @@ import {
   creditProgressSnapshots,
   creditReports,
   disputes,
+  financialProfiles,
   notifications,
   recommendations,
   reminders,
@@ -17,6 +18,7 @@ import {
   userProfiles,
   users,
 } from './schema.ts';
+import { calculateAffordability } from '../lib/credit/affordability.ts';
 import { analyzeCreditReport } from '../lib/credit/analyze.ts';
 import { compareReports } from '../lib/credit/compare.ts';
 import { DEMO_LATEST_REPORT, DEMO_PREVIOUS_REPORT, DEMO_PROFILE_NAME } from '../lib/credit/demo-data.ts';
@@ -190,7 +192,20 @@ export async function runAndPersistAnalysis(
   if (!loaded) return null;
 
   const { reportRow, normalized } = loaded;
-  const analysis = analyzeCreditReport(normalized);
+
+const [financialProfile] = await db
+  .select()
+  .from(financialProfiles)
+  .where(eq(financialProfiles.userId, userId))
+  .limit(1);
+
+const affordability = calculateAffordability(financialProfile ?? null);
+
+const analysis = analyzeCreditReport(normalized, {
+  status: affordability.status,
+  affordableExtraRepayment: affordability.affordableExtraRepayment,
+});
+
   const createRecs = options?.createRecommendations ?? true;
   const createSnap = options?.createSnapshot ?? true;
 
@@ -221,51 +236,79 @@ export async function runAndPersistAnalysis(
     }
 
     if (createRecs) {
-      // Remove only untouched recommendations for this report to preserve user progress on re-run
-      await db
-        .delete(recommendations)
-        .where(
-          and(
-            eq(recommendations.reportId, reportId),
-            eq(recommendations.userId, userId),
-            eq(recommendations.status, 'not_started')
-          )
-        );
+  const existingRecommendations = await db
+    .select()
+    .from(recommendations)
+    .where(
+      and(
+        eq(recommendations.reportId, reportId),
+        eq(recommendations.userId, userId)
+      )
+    );
 
-      const existingRecTitles = new Set(
-        (
-          await db
-            .select({ title: recommendations.title })
-            .from(recommendations)
-            .where(and(eq(recommendations.reportId, reportId), eq(recommendations.userId, userId)))
-        ).map((r) => r.title)
-      );
+  const existingByTitle = new Map(
+    existingRecommendations.map((rec) => [rec.title, rec])
+  );
 
-      for (const rec of analysis.recommendations) {
-        if (existingRecTitles.has(rec.title)) continue;
-        const findingId =
-          rec.findingIndex !== null && insertedFindings[rec.findingIndex]
-            ? insertedFindings[rec.findingIndex].id
-            : null;
-        await db.insert(recommendations).values({
-          userId,
-          reportId,
-          findingId,
-          title: rec.title,
-          description: rec.description,
-          whyItMatters: rec.whyItMatters,
-          priority: rec.priority,
-          category: rec.category,
-          difficulty: rec.difficulty,
-          estimatedEffort: rec.estimatedEffort,
-          expectedOutcome: rec.expectedOutcome,
-          limitations: rec.limitations,
-          completionCriteria: rec.completionCriteria,
-          actionSteps: rec.actionSteps,
-          status: 'not_started',
-        });
+  for (const rec of analysis.recommendations) {
+    const findingId =
+      rec.findingIndex !== null && insertedFindings[rec.findingIndex]
+        ? insertedFindings[rec.findingIndex].id
+        : null;
+
+    const existing = existingByTitle.get(rec.title);
+
+    if (existing) {
+      // Refresh generated content only for recommendations not yet started.
+      // Preserve status, due date, notes, and other user-owned fields.
+      if (existing.status === 'not_started') {
+        await db
+          .update(recommendations)
+          .set({
+            findingId,
+            description: rec.description,
+            whyItMatters: rec.whyItMatters,
+            priority: rec.priority,
+            category: rec.category,
+            difficulty: rec.difficulty,
+            estimatedEffort: rec.estimatedEffort,
+            expectedOutcome: rec.expectedOutcome,
+            limitations: rec.limitations,
+            completionCriteria: rec.completionCriteria,
+            actionSteps: rec.actionSteps,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(recommendations.id, existing.id),
+              eq(recommendations.userId, userId)
+            )
+          );
       }
+
+      // Never overwrite in-progress, completed, or dismissed recommendations.
+      continue;
     }
+
+    await db.insert(recommendations).values({
+      userId,
+      reportId,
+      findingId,
+      title: rec.title,
+      description: rec.description,
+      whyItMatters: rec.whyItMatters,
+      priority: rec.priority,
+      category: rec.category,
+      difficulty: rec.difficulty,
+      estimatedEffort: rec.estimatedEffort,
+      expectedOutcome: rec.expectedOutcome,
+      limitations: rec.limitations,
+      completionCriteria: rec.completionCriteria,
+      actionSteps: rec.actionSteps,
+      status: 'not_started',
+    });
+  }
+}
 
     if (createSnap) {
       await db
@@ -560,8 +603,22 @@ export async function getDashboardData(userId: number) {
     }
 
     const latestRow = confirmedReports[0];
-    const loadedLatest = await loadNormalizedReportById(userId, latestRow.id);
-    const analysis = loadedLatest ? analyzeCreditReport(loadedLatest.normalized) : null;
+const loadedLatest = await loadNormalizedReportById(userId, latestRow.id);
+
+const [financialProfile] = await db
+  .select()
+  .from(financialProfiles)
+  .where(eq(financialProfiles.userId, userId))
+  .limit(1);
+
+const affordability = calculateAffordability(financialProfile ?? null);
+
+const analysis = loadedLatest
+  ? analyzeCreditReport(loadedLatest.normalized, {
+      status: affordability.status,
+      affordableExtraRepayment: affordability.affordableExtraRepayment,
+    })
+  : null;
 
     const latestFindings = await db
       .select()

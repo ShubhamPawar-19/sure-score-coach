@@ -6,7 +6,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { assertDatabaseConnection, db } from './src/db/index.ts';
 import {
   consentRecords,
@@ -1076,6 +1076,7 @@ app.patch('/api/recommendations/:id', requireAuth, async (req: AuthRequest, res)
     const updates: Partial<typeof recommendations.$inferInsert> = {
       updatedAt: new Date(),
     };
+
     if (parsed.data.status !== undefined) {
       updates.status = parsed.data.status;
       updates.completedAt = parsed.data.status === 'completed' ? new Date() : null;
@@ -1086,6 +1087,71 @@ app.patch('/api/recommendations/:id', requireAuth, async (req: AuthRequest, res)
       updates.completionEvidence = parsed.data.completionEvidence;
     }
 
+    // Completion is a one-time transition. The update and its side effects
+    // must succeed or fail together.
+    if (parsed.data.status === 'completed') {
+      const now = new Date();
+
+      const updated = await db.transaction(async (tx) => {
+        const [transitioned] = await tx
+          .update(recommendations)
+          .set({
+            ...updates,
+            status: 'completed',
+            completedAt: now,
+          })
+          .where(
+            and(
+              eq(recommendations.id, recId),
+              eq(recommendations.userId, user.id),
+              ne(recommendations.status, 'completed')
+            )
+          )
+          .returning();
+
+        if (!transitioned) {
+          const [existing] = await tx
+            .select()
+            .from(recommendations)
+            .where(
+              and(
+                eq(recommendations.id, recId),
+                eq(recommendations.userId, user.id)
+              )
+            )
+            .limit(1);
+
+          return existing ?? null;
+        }
+
+        await tx.insert(userActions).values({
+          userId: user.id,
+          recommendationId: transitioned.id,
+          title: transitioned.title,
+          status: 'completed',
+          completedAt: now,
+          completionEvidence: transitioned.completionEvidence,
+          notes: transitioned.notes,
+        });
+
+        await tx.insert(notifications).values({
+          userId: user.id,
+          title: 'Action step marked complete',
+          message: `"${transitioned.title}" is now marked complete. Remember to re-upload your next bureau report to verify reported changes.`,
+          type: 'action',
+        });
+
+        return transitioned;
+      });
+
+      if (!updated) {
+        return void res.status(404).json({ error: 'Action item not found.' });
+      }
+
+      return void res.json({ recommendation: updated });
+    }
+
+    // Non-completion updates retain their existing behavior.
     const [updated] = await db
       .update(recommendations)
       .set(updates)
@@ -1093,24 +1159,6 @@ app.patch('/api/recommendations/:id', requireAuth, async (req: AuthRequest, res)
       .returning();
 
     if (!updated) return void res.status(404).json({ error: 'Action item not found.' });
-
-    if (parsed.data.status === 'completed') {
-      await db.insert(userActions).values({
-        userId: user.id,
-        recommendationId: updated.id,
-        title: updated.title,
-        status: 'completed',
-        completedAt: new Date(),
-        completionEvidence: updated.completionEvidence,
-        notes: updated.notes,
-      });
-      await db.insert(notifications).values({
-        userId: user.id,
-        title: 'Action step marked complete',
-        message: `"${updated.title}" is now marked complete. Remember to re-upload your next bureau report to verify reported changes.`,
-        type: 'action',
-      });
-    }
 
     res.json({ recommendation: updated });
   } catch (error) {

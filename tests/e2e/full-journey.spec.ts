@@ -178,7 +178,9 @@ test.describe.serial('Sure Score Coach end-to-end journey', () => {
     const storageRoot = path.resolve(process.env['LOCAL_STORAGE_DIR'] || '.private_uploads');
     const savedReportPath = path.join(storageRoot, 'reports', uploadedFileId);
     expect(fs.existsSync(savedReportPath)).toBe(true);
-    expect((fs.statSync(savedReportPath).mode & 0o777)).toBe(0o600);
+    if (process.platform !== 'win32') {
+  expect((fs.statSync(savedReportPath).mode & 0o777)).toBe(0o600);
+}
 
     // Direct unauthenticated HTTP access to private files or .env must always be blocked
     const directPdfRes = await request.get(`${BASE_URL}/.private_uploads/reports/${uploadedFileId}`);
@@ -240,20 +242,51 @@ test.describe.serial('Sure Score Coach end-to-end journey', () => {
     expect(postConfirmDetail.accounts[0].paymentHistory.months[0].month).toBe('2026-10');
     const accountId = postConfirmDetail.accounts[0].id as number;
 
-    // 5. Recommendation completion
-    const dashAfter = await (await request.get(`${BASE_URL}/api/dashboard`, { headers: headersA })).json();
-    expect(dashAfter.hasReport).toBe(true);
-    expect(dashAfter.recommendations.length).toBeGreaterThan(0);
-    const firstRecId = dashAfter.recommendations[0].id as number;
+// 5. Recommendation completion and idempotency
+const dashAfter = await (await request.get(`${BASE_URL}/api/dashboard`, { headers: headersA })).json();
+expect(dashAfter.hasReport).toBe(true);
+expect(dashAfter.recommendations.length).toBeGreaterThan(0);
 
-    const patchRecRes = await request.patch(`${BASE_URL}/api/recommendations/${firstRecId}`, {
-      headers: headersA,
-      data: { status: 'completed', notes: 'Paid down balance from savings.' },
-    });
-    expect(patchRecRes.status()).toBe(200);
-    const updatedDash = await (await request.get(`${BASE_URL}/api/dashboard`, { headers: headersA })).json();
-    expect(updatedDash.actionStats.completed).toBeGreaterThanOrEqual(1);
+const firstRecId = dashAfter.recommendations[0].id as number;
+const completionPayload = {
+  status: 'completed',
+  notes: 'Paid down balance from savings.',
+};
 
+const patchRecRes = await request.patch(`${BASE_URL}/api/recommendations/${firstRecId}`, {
+  headers: headersA,
+  data: completionPayload,
+});
+expect(patchRecRes.status()).toBe(200);
+
+const dashboardAfterFirstCompletion = await (
+  await request.get(`${BASE_URL}/api/dashboard`, { headers: headersA })
+).json();
+
+const completionNotificationsAfterFirst = dashboardAfterFirstCompletion.notifications.filter(
+  (notification: { title: string }) => notification.title === 'Action step marked complete'
+).length;
+
+// Retry the exact same completion request.
+const repeatedPatchRes = await request.patch(
+  `${BASE_URL}/api/recommendations/${firstRecId}`,
+  {
+    headers: headersA,
+    data: completionPayload,
+  }
+);
+expect(repeatedPatchRes.status()).toBe(200);
+
+const dashboardAfterRetry = await (
+  await request.get(`${BASE_URL}/api/dashboard`, { headers: headersA })
+).json();
+
+const completionNotificationsAfterRetry = dashboardAfterRetry.notifications.filter(
+  (notification: { title: string }) => notification.title === 'Action step marked complete'
+).length;
+
+expect(completionNotificationsAfterRetry).toBe(completionNotificationsAfterFirst);
+expect(dashboardAfterRetry.actionStats.completed).toBeGreaterThanOrEqual(1);
     // 6. Dispute creation + attachment upload, spoof rejection, view, download, delete
     const disputeRes = await request.post(`${BASE_URL}/api/disputes`, {
       headers: headersA,
@@ -295,7 +328,9 @@ test.describe.serial('Sure Score Coach end-to-end journey', () => {
     const docId = uploadedDoc.id as string;
     const storedDocPath = path.join(storageRoot, 'disputes', docId);
     expect(fs.existsSync(storedDocPath)).toBe(true);
-    expect((fs.statSync(storedDocPath).mode & 0o777)).toBe(0o600);
+    if (process.platform !== 'win32') {
+  expect((fs.statSync(storedDocPath).mode & 0o777)).toBe(0o600);
+}
 
     // Inline view
     const viewRes = await request.get(`${BASE_URL}/api/disputes/${disputeId}/documents/${docId}`, {

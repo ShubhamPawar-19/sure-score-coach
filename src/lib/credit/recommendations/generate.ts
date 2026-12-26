@@ -5,6 +5,11 @@ import type {
   UtilizationMetrics,
 } from '../types.ts';
 
+interface RecommendationAffordability {
+  status: 'available' | 'incomplete';
+  affordableExtraRepayment: number | null;
+}
+
 const PRIORITY_WEIGHT: Record<PriorityLevel, number> = {
   high: 3,
   medium: 2,
@@ -22,14 +27,39 @@ const CATEGORY_WEIGHT: Record<string, number> = {
   monitoring: 20,
 };
 
+function getAffordabilityGuidance(
+  affordability?: RecommendationAffordability
+): string | null {
+  if (!affordability) return null;
+
+  if (
+    affordability.status !== 'available' ||
+    affordability.affordableExtraRepayment === null
+  ) {
+    return 'Complete your financial profile to calculate a safe monthly additional repayment capacity. Do not assume an extra repayment amount until your budget has been assessed.';
+  }
+
+  const amount = affordability.affordableExtraRepayment;
+
+  if (amount === 0) {
+    return 'Your current budget has no additional repayment capacity after essential expenses, mandatory payments, and your safety reserve. Prioritize all contractual minimum payments and avoid committing to extra repayments.';
+  }
+
+  return `Based on your current financial profile, your estimated maximum additional repayment capacity is ₹${amount.toLocaleString('en-IN')} per month after essential expenses, mandatory payments, and your safety reserve. Treat this as a ceiling, not a required payment, and reassess it if your circumstances change.`;
+}
+
 export function generateRecommendationsFromFindings(
   findings: GeneratedFinding[],
   dataQualityScore: number,
-  utilization?: UtilizationMetrics
+  utilization?: UtilizationMetrics,
+  affordability?: RecommendationAffordability
 ): GeneratedRecommendation[] {
   const recs: GeneratedRecommendation[] = [];
   const lowConfidenceMode = dataQualityScore < 55;
   const emittedCardUtilLenders = new Set<string>();
+
+  const affordabilityGuidance =
+  getAffordabilityGuidance(affordability);
 
   findings.forEach((finding, index) => {
     switch (finding.findingType) {
@@ -114,7 +144,7 @@ export function generateRecommendationsFromFindings(
               title: isCardElevatedOrHigh
                 ? `Lower balance on ${card.lenderName} (${cardPct}%)`
                 : `Trim balance on ${card.lenderName} (${cardPct}%)`,
-              description: `${card.lenderName} shows ${cardPct}% utilization (₹${cardBalance.toLocaleString('en-IN')} of ₹${cardLimit.toLocaleString('en-IN')} limit). Lowering this card by roughly ₹${cardGap.toLocaleString('en-IN')} brings it near the 30% informational benchmark (₹${cardBenchmark.toLocaleString('en-IN')}). Combined revolving utilization is ${pct !== null ? `${pct}%` : 'elevated'}.`,
+              description: `${card.lenderName} shows ${cardPct}% utilization (₹${cardBalance.toLocaleString('en-IN')} of ₹${cardLimit.toLocaleString('en-IN')} limit). Lowering this card by roughly ₹${cardGap.toLocaleString('en-IN')} brings it near the 30% informational benchmark (₹${cardBenchmark.toLocaleString('en-IN')}). Combined revolving utilization is ${pct !== null ? `${pct}%` : 'elevated'}.${affordabilityGuidance ? ` ${affordabilityGuidance}` : ''}`,
               whyItMatters:
                 'Individual cards with high reported balances weigh on revolving credit health. Product guidance treats under 30% per card as lower utilization; bureaus apply confidential formulas.',
               priority: isCardElevatedOrHigh ? 'high' : 'medium',
@@ -133,6 +163,7 @@ export function generateRecommendationsFromFindings(
                 `Check the current outstanding balance and statement date on ${card.lenderName}.`,
                 `Pause non-essential discretionary spending on ${card.lenderName} while reducing the balance.`,
                 `Set an affordable monthly paydown target toward the ₹${cardBenchmark.toLocaleString('en-IN')} (30%) benchmark.`,
+                ...(affordabilityGuidance ? [affordabilityGuidance] : []),
                 `Verify the updated balance on your next credit report after ${card.lenderName} reports it.`,
               ],
             });
@@ -154,7 +185,7 @@ export function generateRecommendationsFromFindings(
           title: isHigh || isElevated
             ? 'Reduce your revolving credit card utilization'
             : 'Keep credit card utilization comfortable',
-          description: `Your reported active revolving balance is ${pct !== null ? `${pct}%` : 'above 30%'} of your combined reported credit limits.${benchmarkHint}${topCardHint}`,
+          description: `Your reported active revolving balance is ${pct !== null ? `${pct}%` : 'above 30%'} of your combined reported credit limits.${benchmarkHint}${topCardHint}${affordabilityGuidance ? ` ${affordabilityGuidance}` : ''}`,
           whyItMatters:
             'A high revolving balance relative to available limits signals heavier reliance on short-term credit. Product guidance treats under 30% as lower utilization.',
           priority: isHigh ? 'high' : isElevated ? 'high' : 'medium',
@@ -206,7 +237,7 @@ export function generateRecommendationsFromFindings(
           findingIndex: index,
           findingType: finding.findingType,
           title: `Ease balance concentration on ${lender}`,
-          description: `Spread essential planned spending or prioritize affordable repayments on ${lender}, which carries over 75% of its individual limit.${gapHint}`,
+          description: `Spread essential planned spending or prioritize affordable repayments on ${lender}, which carries over 75% of its individual limit.${gapHint}${affordabilityGuidance ? ` ${affordabilityGuidance}` : ''}`,
           whyItMatters:
             'Even when combined utilization is moderate, maxing out one card can still be flagged in lender risk assessments.',
           priority: 'medium',
@@ -222,6 +253,7 @@ export function generateRecommendationsFromFindings(
           actionSteps: [
             `Review recent statement charges on ${lender}.`,
             'Prioritize paying down what fits comfortably within your budget before the statement generation date.',
+            ...(affordabilityGuidance ? [affordabilityGuidance] : []),
             'Review next cycle reporting to confirm the updated balance.',
           ],
         });
