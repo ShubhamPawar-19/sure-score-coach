@@ -9,21 +9,45 @@ import type {
   PaymentMonth,
 } from './types.ts';
 
+
 export function parseNullableNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number') {
-    return Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+  if (value === null || value === undefined || value === '') {
+    return null;
   }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0
+      ? Math.round(value)
+      : null;
+  }
+
   if (typeof value === 'string') {
-    const cleaned = value.replace(/[₹,Rs.\sINR]/gi, '').trim();
-    if (!cleaned || cleaned === '-' || cleaned.toLowerCase() === 'na' || cleaned.toLowerCase() === 'n/a') {
+    const cleaned = value
+      .trim()
+      .replace(/₹/g, '')
+      .replace(/\b(?:INR|Rs\.?)\b/gi, '')
+      .replace(/[,\s]/g, '')
+      .trim();
+
+    if (
+      !cleaned ||
+      cleaned === '-' ||
+      cleaned.toLowerCase() === 'na' ||
+      cleaned.toLowerCase() === 'n/a'
+    ) {
       return null;
     }
+
     const parsed = Number(cleaned);
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null;
+
+    return Number.isFinite(parsed) && parsed >= 0
+      ? Math.round(parsed)
+      : null;
   }
+
   return null;
 }
+
 
 export function normalizeBureau(raw: unknown): BureauName {
   const s = String(raw ?? '').toLowerCase();
