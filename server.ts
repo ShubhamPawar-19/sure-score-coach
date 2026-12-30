@@ -334,8 +334,15 @@ app.post('/api/onboarding', requireAuth, async (req: AuthRequest, res) => {
     const user = await resolveCurrentUser(req);
     if (!user) return void res.status(401).json({ error: 'Unauthorized' });
 
-    const { firstName, ageRange, employmentCategory, creditGoals, consentDataProcessing, consentAiExplanations } =
-      parsed.data;
+    const {
+      firstName,
+      ageRange,
+      employmentCategory,
+      creditGoals,
+      consentDataProcessing,
+      consentAiExplanations,
+      consentAnalytics,
+    } = parsed.data;
 
     const [profile] = await db
       .update(userProfiles)
@@ -350,6 +357,7 @@ app.post('/api/onboarding', requireAuth, async (req: AuthRequest, res) => {
       .where(eq(userProfiles.userId, user.id))
       .returning();
 
+
     await db.insert(consentRecords).values([
       {
         userId: user.id,
@@ -363,7 +371,14 @@ app.post('/api/onboarding', requireAuth, async (req: AuthRequest, res) => {
         granted: consentAiExplanations,
         version: '2026.1',
       },
+      {
+        userId: user.id,
+        consentType: 'analytics',
+        granted: consentAnalytics,
+        version: '2026.2',
+      },
     ]);
+
 
     await logAuditEvent(user.id, 'onboarding_completed', 'user_profile', profile?.id ?? user.id, {
       goalsCount: creditGoals.length,
@@ -487,7 +502,7 @@ app.post('/api/consents', requireAuth, async (req: AuthRequest, res) => {
 
     const consentType = typeof req.body?.consentType === 'string' ? req.body.consentType : '';
     const granted = Boolean(req.body?.granted);
-    if (!['data_processing', 'ai_explanations'].includes(consentType)) {
+    if (!['data_processing', 'ai_explanations', 'analytics'].includes(consentType)) {
       res.status(400).json({ error: 'Invalid consent type.' });
       return;
     }
@@ -498,7 +513,7 @@ app.post('/api/consents', requireAuth, async (req: AuthRequest, res) => {
         userId: user.id,
         consentType,
         granted,
-        version: '2026.1',
+        version: consentType === 'analytics' ? '2026.2' : '2026.1',
         revokedAt: granted ? null : new Date(),
       })
       .returning();
@@ -625,9 +640,9 @@ app.get('/api/reports/:id', requireAuth, async (req: AuthRequest, res) => {
     const analysis = isConfirmed ? analyzeCreditReport(loaded.normalized) : null;
     const findings = isConfirmed
       ? await db
-          .select()
-          .from(creditFindings)
-          .where(and(eq(creditFindings.reportId, reportId), eq(creditFindings.userId, user.id)))
+        .select()
+        .from(creditFindings)
+        .where(and(eq(creditFindings.reportId, reportId), eq(creditFindings.userId, user.id)))
       : [];
 
     res.json({
@@ -831,13 +846,13 @@ app.post('/api/reports/:id/confirm', requireAuth, async (req: AuthRequest, res) 
     await db
       .update(creditReports)
       .set({
-  bureau,
-  reportDate: reportDate ?? null,
-  score: score ?? null,
-  // Preserve the original extraction confidence.
-  dataQualityNotes: confirmedNotes,
-  updatedAt: new Date(),
-})
+        bureau,
+        reportDate: reportDate ?? null,
+        score: score ?? null,
+        // Preserve the original extraction confidence.
+        dataQualityNotes: confirmedNotes,
+        updatedAt: new Date(),
+      })
       .where(and(eq(creditReports.id, reportId), eq(creditReports.userId, user.id)));
 
     await db
@@ -950,14 +965,14 @@ app.get('/api/findings', requireAuth, async (req: AuthRequest, res) => {
     const reportId = parsePositiveInt(req.query.reportId as string | undefined);
     const rows = reportId
       ? await db
-          .select()
-          .from(creditFindings)
-          .where(and(eq(creditFindings.userId, user.id), eq(creditFindings.reportId, reportId)))
+        .select()
+        .from(creditFindings)
+        .where(and(eq(creditFindings.userId, user.id), eq(creditFindings.reportId, reportId)))
       : await db
-          .select()
-          .from(creditFindings)
-          .where(eq(creditFindings.userId, user.id))
-          .orderBy(desc(creditFindings.createdAt));
+        .select()
+        .from(creditFindings)
+        .where(eq(creditFindings.userId, user.id))
+        .orderBy(desc(creditFindings.createdAt));
 
     res.json({ findings: rows });
   } catch (error) {
@@ -1016,22 +1031,22 @@ app.post('/api/ai/ask', requireAuth, aiLimiter, async (req: AuthRequest, res) =>
     const dashboard = await getDashboardData(user.id);
     const context = dashboard.analysis
       ? {
-          bureau: dashboard.analysis.bureau,
-          reportDate: dashboard.analysis.reportDate,
-          score: dashboard.analysis.score,
-          isDemoData: dashboard.latestReport?.isDemo ?? false,
-          utilizationPercent: dashboard.analysis.utilization.aggregateUtilization,
-          utilizationBand: dashboard.analysis.utilization.band,
-          activeAccounts: dashboard.analysis.activeAccounts,
-          overdueAccounts: dashboard.analysis.overdueAccounts,
-          historicalLateAccounts: dashboard.analysis.historicalLateAccounts,
-          recentEnquiries90d: dashboard.analysis.recentEnquiries90d,
-          topFindings: dashboard.analysis.findings.slice(0, 5).map((f) => ({
-            title: f.title,
-            severity: f.severity,
-            type: f.findingType,
-          })),
-        }
+        bureau: dashboard.analysis.bureau,
+        reportDate: dashboard.analysis.reportDate,
+        score: dashboard.analysis.score,
+        isDemoData: dashboard.latestReport?.isDemo ?? false,
+        utilizationPercent: dashboard.analysis.utilization.aggregateUtilization,
+        utilizationBand: dashboard.analysis.utilization.band,
+        activeAccounts: dashboard.analysis.activeAccounts,
+        overdueAccounts: dashboard.analysis.overdueAccounts,
+        historicalLateAccounts: dashboard.analysis.historicalLateAccounts,
+        recentEnquiries90d: dashboard.analysis.recentEnquiries90d,
+        topFindings: dashboard.analysis.findings.slice(0, 5).map((f) => ({
+          title: f.title,
+          severity: f.severity,
+          type: f.findingType,
+        })),
+      }
       : { message: 'No credit report uploaded yet.' };
 
     const result = await answerCreditQuestion(question, context);
@@ -1212,10 +1227,10 @@ app.post('/api/disputes', requireAuth, async (req: AuthRequest, res) => {
     if (accountId) {
       const accountConditions = reportId
         ? and(
-            eq(creditAccounts.id, accountId),
-            eq(creditAccounts.userId, user.id),
-            eq(creditAccounts.reportId, reportId)
-          )
+          eq(creditAccounts.id, accountId),
+          eq(creditAccounts.userId, user.id),
+          eq(creditAccounts.reportId, reportId)
+        )
         : and(eq(creditAccounts.id, accountId), eq(creditAccounts.userId, user.id));
       const [ownedAccount] = await db
         .select({ id: creditAccounts.id })
@@ -1293,56 +1308,56 @@ app.post(
   uploadLimiter,
   handleSingleFileUpload,
   async (req: AuthRequest, res) => {
-  const disputeId = parsePositiveInt(req.params.id);
-  if (!disputeId) return void res.status(400).json({ error: 'Invalid dispute ID.' });
+    const disputeId = parsePositiveInt(req.params.id);
+    if (!disputeId) return void res.status(400).json({ error: 'Invalid dispute ID.' });
 
-  try {
-    const user = await resolveCurrentUser(req);
-    if (!user) return void res.status(401).json({ error: 'Unauthorized' });
+    try {
+      const user = await resolveCurrentUser(req);
+      if (!user) return void res.status(401).json({ error: 'Unauthorized' });
 
-    const file = req.file;
-    if (!file) return void res.status(400).json({ error: 'Please choose a supporting file.' });
+      const file = req.file;
+      if (!file) return void res.status(400).json({ error: 'Please choose a supporting file.' });
 
-    const allowedMime = new Set(['application/pdf', 'image/png', 'image/jpeg']);
-    if (!allowedMime.has(file.mimetype) || !isValidAttachmentMagicBytes(file.buffer, file.mimetype)) {
-      res.status(400).json({ error: 'Supporting documents must be valid PDF, PNG, or JPEG files.' });
-      return;
+      const allowedMime = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+      if (!allowedMime.has(file.mimetype) || !isValidAttachmentMagicBytes(file.buffer, file.mimetype)) {
+        res.status(400).json({ error: 'Supporting documents must be valid PDF, PNG, or JPEG files.' });
+        return;
+      }
+
+      const [existing] = await db
+        .select()
+        .from(disputes)
+        .where(and(eq(disputes.id, disputeId), eq(disputes.userId, user.id)))
+        .limit(1);
+
+      if (!existing) return void res.status(404).json({ error: 'Dispute not found.' });
+
+      const ext = file.mimetype === 'application/pdf' ? 'pdf' : file.mimetype === 'image/png' ? 'png' : 'jpg';
+      const stored = await savePrivateFile(file.buffer, 'disputes', ext);
+      const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+
+      const docs = [
+        ...(existing.supportingDocuments ?? []),
+        {
+          id: stored.fileId,
+          fileName: safeName,
+          mimeType: file.mimetype,
+          sizeBytes: stored.sizeBytes,
+          uploadedAt: new Date().toISOString(),
+        },
+      ];
+
+      const [updated] = await db
+        .update(disputes)
+        .set({ supportingDocuments: docs, updatedAt: new Date() })
+        .where(and(eq(disputes.id, disputeId), eq(disputes.userId, user.id)))
+        .returning();
+
+      res.json({ dispute: updated });
+    } catch {
+      res.status(500).json({ error: 'Failed to attach supporting document.' });
     }
-
-    const [existing] = await db
-      .select()
-      .from(disputes)
-      .where(and(eq(disputes.id, disputeId), eq(disputes.userId, user.id)))
-      .limit(1);
-
-    if (!existing) return void res.status(404).json({ error: 'Dispute not found.' });
-
-    const ext = file.mimetype === 'application/pdf' ? 'pdf' : file.mimetype === 'image/png' ? 'png' : 'jpg';
-    const stored = await savePrivateFile(file.buffer, 'disputes', ext);
-    const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-
-    const docs = [
-      ...(existing.supportingDocuments ?? []),
-      {
-        id: stored.fileId,
-        fileName: safeName,
-        mimeType: file.mimetype,
-        sizeBytes: stored.sizeBytes,
-        uploadedAt: new Date().toISOString(),
-      },
-    ];
-
-    const [updated] = await db
-      .update(disputes)
-      .set({ supportingDocuments: docs, updatedAt: new Date() })
-      .where(and(eq(disputes.id, disputeId), eq(disputes.userId, user.id)))
-      .returning();
-
-    res.json({ dispute: updated });
-  } catch {
-    res.status(500).json({ error: 'Failed to attach supporting document.' });
-  }
-});
+  });
 
 app.get('/api/disputes/:id/documents/:docId', requireAuth, async (req: AuthRequest, res) => {
   const disputeId = parsePositiveInt(req.params.id);

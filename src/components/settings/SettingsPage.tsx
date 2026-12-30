@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { authFetch } from '../../lib/firebase.ts';
 import type {
@@ -15,10 +16,12 @@ interface SettingsPageProps {
   profile: UserProfileRecord | null;
   consents: ConsentRecord[];
   config?: RuntimeConfig | null;
-  onRefreshProfile: () => void;
+  onRefreshProfile: () => Promise<void>;
   onRefreshDashboard: () => void;
   onAccountDeleted: () => void;
 }
+
+type ConsentType = 'data_processing' | 'ai_explanations' | 'analytics';
 
 export function SettingsPage({
   user,
@@ -45,6 +48,7 @@ export function SettingsPage({
     profile?.notificationPrefs?.emailDigest ?? false
   );
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [savingConsent, setSavingConsent] = useState<ConsentType | null>(null);
 
   const [fetchedConfig, setFetchedConfig] = useState<RuntimeConfig | null>(null);
 
@@ -58,37 +62,56 @@ export function SettingsPage({
     setPaymentReminders(profile?.notificationPrefs?.paymentReminders ?? true);
     setDisputeFollowups(profile?.notificationPrefs?.disputeFollowups ?? true);
     setEmailDigest(profile?.notificationPrefs?.emailDigest ?? false);
+    setFirstName(profile?.firstName || '');
+    setEmployment(profile?.employmentCategory || 'salaried');
   }, [profile]);
 
   useEffect(() => {
     if (config) return;
+
     fetch('/api/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((json: RuntimeConfig | null) => {
         if (json) setFetchedConfig(json);
       })
       .catch(() => {
-        // Leave fallback empty if unreachable
+        // Leave fallback empty if unreachable.
       });
   }, [config]);
 
   const effectiveConfig = config ?? fetchedConfig;
   const emailReady = Boolean(effectiveConfig?.integrations.email.readyToSend);
 
-  const latestConsent = (type: string) => {
-    const found = consents.find((c) => c.consentType === type);
-    return found ? found.granted : false;
+  const latestConsent = (type: ConsentType) => {
+    const latest = consents
+      .filter((consent) => consent.consentType === type)
+      .reduce<(typeof consents)[number] | null>((current, candidate) => {
+        if (!current) return candidate;
+
+        return new Date(candidate.grantedAt).getTime() >=
+          new Date(current.grantedAt).getTime()
+          ? candidate
+          : current;
+      }, null);
+
+    return latest?.granted ?? false;
   };
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+
     try {
       const res = await authFetch('/api/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ firstName: firstName.trim(), employmentCategory: employment }),
+        body: JSON.stringify({
+          firstName: firstName.trim(),
+          employmentCategory: employment,
+        }),
       });
+
       if (!res.ok) throw new Error('Could not save profile.');
+
       notify('Profile updated.', 'success');
       onRefreshProfile();
     } catch (err) {
@@ -101,6 +124,7 @@ export function SettingsPage({
   const saveNotificationPrefs = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingPrefs(true);
+
     try {
       const res = await authFetch('/api/profile', {
         method: 'PATCH',
@@ -113,7 +137,9 @@ export function SettingsPage({
           },
         }),
       });
+
       if (!res.ok) throw new Error('Could not save notification preferences.');
+
       notify('Notification preferences saved.', 'success');
       onRefreshProfile();
     } catch (err) {
@@ -123,25 +149,38 @@ export function SettingsPage({
     }
   };
 
-  const toggleConsent = async (
-    consentType: 'data_processing' | 'ai_explanations',
-    granted: boolean
-  ) => {
+  const toggleConsent = async (consentType: ConsentType, granted: boolean) => {
+    if (savingConsent) return;
+
+    setSavingConsent(consentType);
+
     try {
       const res = await authFetch('/api/consents', {
         method: 'POST',
         body: JSON.stringify({ consentType, granted }),
       });
-      if (!res.ok) throw new Error('Failed to update consent.');
-      notify(granted ? 'Consent granted.' : 'Consent withdrawn.', 'info');
-      onRefreshProfile();
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || 'Failed to update consent.');
+      }
+
+      await onRefreshProfile();
+
+      notify(
+        granted ? 'Consent granted.' : 'Consent withdrawn.',
+        'info'
+      );
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed.', 'error');
+      notify(err instanceof Error ? err.message : 'Failed to update consent.', 'error');
+    } finally {
+      setSavingConsent(null);
     }
   };
 
   const handleClearDemo = async () => {
     setBusy(true);
+
     try {
       await authFetch('/api/demo/clear', { method: 'POST' });
       notify('Demo data cleared.', 'success');
@@ -155,6 +194,7 @@ export function SettingsPage({
 
   const handleActivateDemo = async () => {
     setBusy(true);
+
     try {
       await authFetch('/api/demo/activate', { method: 'POST' });
       notify('Rahul Sharma demo report loaded.', 'success');
@@ -170,13 +210,17 @@ export function SettingsPage({
       notify('Please type DELETE to confirm.', 'error');
       return;
     }
+
     setBusy(true);
+
     try {
       const res = await authFetch('/api/account/delete', {
         method: 'POST',
         body: JSON.stringify({ confirm: 'DELETE' }),
       });
+
       if (!res.ok) throw new Error('Deletion failed.');
+
       notify('All stored account data deleted.', 'success');
       setDeleteOpen(false);
       onAccountDeleted();
@@ -185,6 +229,22 @@ export function SettingsPage({
     } finally {
       setBusy(false);
     }
+  };
+
+  const consentButton = (type: ConsentType) => {
+    const granted = latestConsent(type);
+    const loading = savingConsent === type;
+
+    return (
+      <button
+        type="button"
+        disabled={savingConsent !== null}
+        onClick={() => toggleConsent(type, !granted)}
+        className="btn-secondary !py-1.5 !px-3 !text-xs disabled:opacity-50"
+      >
+        {loading ? 'Saving...' : granted ? 'Withdraw' : 'Grant'}
+      </button>
+    );
   };
 
   return (
@@ -197,6 +257,7 @@ export function SettingsPage({
       {/* Profile */}
       <form onSubmit={saveProfile} className="surface-panel p-6 space-y-4">
         <h2 className="font-display text-sm font-semibold text-[#202925]">Profile</h2>
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="block text-xs font-medium text-[#707B75]">First name</label>
@@ -207,6 +268,7 @@ export function SettingsPage({
               className="control-input mt-1"
             />
           </div>
+
           <div>
             <label className="block text-xs font-medium text-[#707B75]">Email</label>
             <input
@@ -216,8 +278,11 @@ export function SettingsPage({
               className="control-input mt-1 !bg-[#F8F9F7] !text-[#707B75]"
             />
           </div>
+
           <div>
-            <label className="block text-xs font-medium text-[#707B75]">Employment category</label>
+            <label className="block text-xs font-medium text-[#707B75]">
+              Employment category
+            </label>
             <select
               value={employment}
               onChange={(e) => setEmployment(e.target.value)}
@@ -231,6 +296,7 @@ export function SettingsPage({
             </select>
           </div>
         </div>
+
         <button type="submit" disabled={saving} className="btn-primary px-4 py-2">
           {saving ? 'Saving...' : 'Save profile'}
         </button>
@@ -241,6 +307,7 @@ export function SettingsPage({
         <h2 className="font-display text-sm font-semibold text-[#202925]">
           Notification preferences
         </h2>
+
         <div className="divide-y divide-[#E3E7E4]">
           <label className="flex items-start justify-between gap-4 py-3 cursor-pointer">
             <div>
@@ -256,6 +323,7 @@ export function SettingsPage({
               className="mt-1 h-4 w-4 accent-[#153B32]"
             />
           </label>
+
           <label className="flex items-start justify-between gap-4 py-3 cursor-pointer">
             <div>
               <p className="text-sm font-medium text-[#202925]">Payment date reminders</p>
@@ -270,6 +338,7 @@ export function SettingsPage({
               className="mt-1 h-4 w-4 accent-[#153B32]"
             />
           </label>
+
           <label className="flex items-start justify-between gap-4 py-3 cursor-pointer">
             <div>
               <p className="text-sm font-medium text-[#202925]">Dispute follow-up reminders</p>
@@ -284,10 +353,10 @@ export function SettingsPage({
               className="mt-1 h-4 w-4 accent-[#153B32]"
             />
           </label>
+
           <label
-            className={`flex items-start justify-between gap-4 py-3 ${
-              emailReady ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
-            }`}
+            className={`flex items-start justify-between gap-4 py-3 ${emailReady ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+              }`}
           >
             <div>
               <p className="text-sm font-medium text-[#202925]">
@@ -300,7 +369,7 @@ export function SettingsPage({
                 {emailReady
                   ? 'Receive periodic reminder summaries by email.'
                   : effectiveConfig?.integrations.email.message ??
-                    'Configure email credentials on the server to enable email digests.'}
+                  'Configure email credentials on the server to enable email digests.'}
               </p>
             </div>
             <input
@@ -312,6 +381,7 @@ export function SettingsPage({
             />
           </label>
         </div>
+
         <button type="submit" disabled={savingPrefs} className="btn-primary px-4 py-2">
           {savingPrefs ? 'Saving...' : 'Save preferences'}
         </button>
@@ -329,16 +399,16 @@ export function SettingsPage({
               external messaging keys.
             </p>
           </div>
+
           <div className="divide-y divide-[#E3E7E4]">
             <div className="py-3">
               <p className="text-sm font-medium text-[#202925]">
                 Email delivery adapter{' '}
                 <span
-                  className={`font-normal ${
-                    effectiveConfig.integrations.email.readyToSend
-                      ? 'text-[#1D6B48]'
-                      : 'text-[#707B75]'
-                  }`}
+                  className={`font-normal ${effectiveConfig.integrations.email.readyToSend
+                    ? 'text-[#1D6B48]'
+                    : 'text-[#707B75]'
+                    }`}
                 >
                   · {effectiveConfig.integrations.email.readyToSend ? 'Configured' : 'Disabled'}
                 </span>
@@ -347,35 +417,36 @@ export function SettingsPage({
                 {effectiveConfig.integrations.email.message}
               </p>
             </div>
+
             <div className="py-3">
               <p className="text-sm font-medium text-[#202925]">
                 WhatsApp delivery adapter{' '}
                 <span
-                  className={`font-normal ${
-                    effectiveConfig.integrations.whatsapp.readyToSend
-                      ? 'text-[#1D6B48]'
-                      : 'text-[#707B75]'
-                  }`}
+                  className={`font-normal ${effectiveConfig.integrations.whatsapp.readyToSend
+                    ? 'text-[#1D6B48]'
+                    : 'text-[#707B75]'
+                    }`}
                 >
-                  · {effectiveConfig.integrations.whatsapp.readyToSend ? 'Configured' : 'Disabled'}
+                  · {effectiveConfig.integrations.whatsapp.readyToSend
+                    ? 'Configured'
+                    : 'Disabled'}
                 </span>
               </p>
               <p className="mt-0.5 text-xs text-[#707B75]">
                 {effectiveConfig.integrations.whatsapp.message}
               </p>
             </div>
+
             <div className="py-3">
               <p className="text-sm font-medium text-[#202925]">
                 Plain-language explanation engine{' '}
                 <span
-                  className={`font-normal ${
-                    effectiveConfig.integrations.ai.configured
-                      ? 'text-[#1D6B48]'
-                      : 'text-[#707B75]'
-                  }`}
+                  className={`font-normal ${effectiveConfig.integrations.ai.configured
+                    ? 'text-[#1D6B48]'
+                    : 'text-[#707B75]'
+                    }`}
                 >
-                  ·{' '}
-                  {effectiveConfig.integrations.ai.configured
+                  · {effectiveConfig.integrations.ai.configured
                     ? 'AI enabled'
                     : 'Deterministic fallback'}
                 </span>
@@ -384,6 +455,7 @@ export function SettingsPage({
                 {effectiveConfig.integrations.ai.message}
               </p>
             </div>
+
             <div className="py-3">
               <p className="text-sm font-medium text-[#202925]">
                 Maximum PDF upload size{' '}
@@ -392,6 +464,7 @@ export function SettingsPage({
                 </span>
               </p>
             </div>
+
             {effectiveConfig.storage && (
               <div className="py-3">
                 <p className="text-sm font-medium text-[#202925]">
@@ -400,7 +473,9 @@ export function SettingsPage({
                     · {effectiveConfig.storage.provider}
                   </span>
                 </p>
-                <p className="mt-0.5 text-xs text-[#707B75]">{effectiveConfig.storage.message}</p>
+                <p className="mt-0.5 text-xs text-[#707B75]">
+                  {effectiveConfig.storage.message}
+                </p>
                 {effectiveConfig.storage.warning && (
                   <p className="mt-1.5 text-xs font-medium text-[#9A5B13]">
                     {effectiveConfig.storage.warning}
@@ -417,6 +492,7 @@ export function SettingsPage({
         <h2 className="font-display text-sm font-semibold text-[#202925]">
           Privacy &amp; consent controls
         </h2>
+
         <div className="divide-y divide-[#E3E7E4]">
           <div className="flex items-center justify-between gap-4 py-3">
             <div>
@@ -425,14 +501,9 @@ export function SettingsPage({
                 Required to run deterministic analysis on your uploaded or manual reports.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => toggleConsent('data_processing', !latestConsent('data_processing'))}
-              className="btn-secondary !py-1.5 !px-3 !text-xs"
-            >
-              {latestConsent('data_processing') ? 'Withdraw' : 'Grant'}
-            </button>
+            {consentButton('data_processing')}
           </div>
+
           <div className="flex items-center justify-between gap-4 py-3">
             <div>
               <p className="text-sm font-medium text-[#202925]">
@@ -442,13 +513,20 @@ export function SettingsPage({
                 Optional. Allows structured finding summaries to be explained in plain language.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => toggleConsent('ai_explanations', !latestConsent('ai_explanations'))}
-              className="btn-secondary !py-1.5 !px-3 !text-xs"
-            >
-              {latestConsent('ai_explanations') ? 'Withdraw' : 'Grant'}
-            </button>
+            {consentButton('ai_explanations')}
+          </div>
+
+          <div className="flex items-center justify-between gap-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-[#202925]">
+                Anonymous product usage analytics
+              </p>
+              <p className="text-xs text-[#707B75]">
+                Optional. Helps us understand feature adoption and improve the product. Credit
+                scores, financial details, and report contents should not be sent to analytics.
+              </p>
+            </div>
+            {consentButton('analytics')}
           </div>
         </div>
       </section>
@@ -456,11 +534,14 @@ export function SettingsPage({
       {/* Demo Data */}
       <section className="surface-panel p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-sm font-semibold text-[#202925]">Sample demo dataset</h2>
+          <h2 className="font-display text-sm font-semibold text-[#202925]">
+            Sample demo dataset
+          </h2>
           <p className="mt-0.5 text-xs text-[#707B75]">
             Load or remove the fictional Rahul Sharma CIBIL demo reports.
           </p>
         </div>
+
         <div className="flex gap-2 shrink-0">
           <button
             type="button"
@@ -484,12 +565,15 @@ export function SettingsPage({
       {/* Permanent Deletion */}
       <section className="rounded-[10px] border border-[#E8C7C7] bg-[#FAEEEE]/50 p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-sm font-semibold text-[#9E2A2B]">Delete all my data</h2>
+          <h2 className="font-display text-sm font-semibold text-[#9E2A2B]">
+            Delete all my data
+          </h2>
           <p className="mt-0.5 text-xs text-[#707B75]">
             Permanently deletes your profile, reports, uploaded PDFs, disputes, reminders, and
             progress snapshots.
           </p>
         </div>
+
         <button
           type="button"
           onClick={() => setDeleteOpen(true)}

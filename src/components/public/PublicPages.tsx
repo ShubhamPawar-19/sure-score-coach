@@ -55,27 +55,24 @@ export function PublicLayout({
             <button
               type="button"
               onClick={() => onNavigate('/credit-health-check')}
-              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${
-                route === '/credit-health-check' ? 'text-[#153B32]' : ''
-              }`}
+              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${route === '/credit-health-check' ? 'text-[#153B32]' : ''
+                }`}
             >
               Health check
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/privacy')}
-              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${
-                route === '/privacy' ? 'text-[#153B32]' : ''
-              }`}
+              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${route === '/privacy' ? 'text-[#153B32]' : ''
+                }`}
             >
               Privacy
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/about')}
-              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${
-                route === '/about' ? 'text-[#153B32]' : ''
-              }`}
+              className={`hover:text-[#153B32] transition-colors whitespace-nowrap shrink-0 ${route === '/about' ? 'text-[#153B32]' : ''
+                }`}
             >
               About
             </button>
@@ -580,8 +577,8 @@ export function LandingPage({
               <TrendingUp className="h-4 w-4 text-[#153B32]" />
               <h3 className="text-sm font-semibold text-[#202925]">Consent &amp; deletion</h3>
               <p className="text-xs leading-relaxed text-[#707B75]">
-                Grant or revoke processing and AI-explanation consents anytime, or delete all stored
-                data in Settings.
+                Grant or revoke processing, AI-explanation, and optional analytics
+                consents anytime, or delete all stored data in Settings.
               </p>
             </div>
           </div>
@@ -829,13 +826,12 @@ export function CreditHealthCheckPage({
             {result.priorities.map((p) => (
               <div key={p.title} className="py-4">
                 <p
-                  className={`text-xs font-medium ${
-                    p.priority === 'high'
-                      ? 'text-[#9E2A2B]'
-                      : p.priority === 'medium'
-                        ? 'text-[#9A5B13]'
-                        : 'text-[#1D6B48]'
-                  }`}
+                  className={`text-xs font-medium ${p.priority === 'high'
+                    ? 'text-[#9E2A2B]'
+                    : p.priority === 'medium'
+                      ? 'text-[#9A5B13]'
+                      : 'text-[#1D6B48]'
+                    }`}
                 >
                   {p.priority.charAt(0).toUpperCase()}
                   {p.priority.slice(1)} priority
@@ -919,7 +915,17 @@ export function StaticInfoPage({ type }: { type: 'about' | 'privacy' | 'terms' }
           </p>
           <p>
             <strong className="font-semibold text-[#202925]">Consent &amp; withdrawal:</strong> You
-            can grant or revoke processing and AI-explanation consents in Settings at any time.
+            can grant or revoke data-processing, AI-explanation, and analytics consents in Settings
+            at any time. Analytics is optional and is not required to use the application.
+          </p>
+          <p>
+            <strong className="font-semibold text-[#202925]">Product analytics:</strong> If you
+            explicitly enable analytics, we use PostHog to understand application usage,
+            feature adoption, and navigation patterns. Events may include page names and
+            product interaction events. We do not intentionally send credit scores, financial
+            details, report contents, or uploaded documents in analytics events. Automatic
+            event capture and session recording are disabled. You can withdraw analytics
+            consent in Settings at any time.
           </p>
           <p>
             <strong className="font-semibold text-[#202925]">Retention &amp; deletion:</strong> You

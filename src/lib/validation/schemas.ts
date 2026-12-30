@@ -12,6 +12,7 @@ export const onboardingSchema = z.object({
     message: 'Consent is required to process your credit profile.',
   }),
   consentAiExplanations: z.boolean().default(false),
+  consentAnalytics: z.boolean().default(false),
 });
 
 export const paymentMonthSchema = z.object({

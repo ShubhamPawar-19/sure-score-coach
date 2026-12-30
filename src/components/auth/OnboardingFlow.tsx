@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
@@ -29,6 +30,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
   const [startMethod, setStartMethod] = useState<'demo' | 'upload' | 'manual'>('demo');
   const [consentProcessing, setConsentProcessing] = useState(true);
   const [consentAi, setConsentAi] = useState(true);
+  const [consentAnalytics, setConsentAnalytics] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const toggleGoal = (goal: string) => {
@@ -43,12 +45,14 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
       setStep(2);
       return;
     }
+
     if (!consentProcessing) {
       notify('Consent to process your profile is required to continue.', 'error');
       return;
     }
 
     setSaving(true);
+
     try {
       const res = await authFetch('/api/onboarding', {
         method: 'POST',
@@ -59,8 +63,10 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
           creditGoals: goals.length > 0 ? goals : [CREDIT_GOALS[0]],
           consentDataProcessing: consentProcessing,
           consentAiExplanations: consentAi,
+          consentAnalytics,
         }),
       });
+
       if (!res.ok) {
         const d = await res.json();
         throw new Error(d.error || 'Could not complete onboarding');
@@ -70,6 +76,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
         await authFetch('/api/demo/activate', { method: 'POST' });
         notify('Sample demo report loaded for exploration.', 'success');
       }
+
       onComplete(startMethod);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Onboarding failed.', 'error');
@@ -109,6 +116,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
                 Understand what is shaping your credit health, spot potential discrepancies, follow
                 a practical action plan, and compare confirmed reports over time.
               </p>
+
               <ul className="mt-6 space-y-3 text-sm text-[#202925]">
                 <li className="flex items-center gap-2.5">
                   <Check className="h-4 w-4 text-[#1D6B48] shrink-0" />
@@ -134,6 +142,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
               <p className="text-sm text-[#707B75]">
                 Only minimal details are needed to personalize your workspace.
               </p>
+
               <div>
                 <label htmlFor="ob-name" className="block text-xs font-medium text-[#707B75]">
                   First name
@@ -147,6 +156,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
                   className="control-input mt-1.5"
                 />
               </div>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="ob-age" className="block text-xs font-medium text-[#707B75]">
@@ -165,6 +175,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
                     <option value="55+">55+</option>
                   </select>
                 </div>
+
                 <div>
                   <label htmlFor="ob-emp" className="block text-xs font-medium text-[#707B75]">
                     Employment (optional)
@@ -194,9 +205,11 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
               <p className="mt-1.5 text-sm text-[#707B75]">
                 Select any goals you would like to focus on.
               </p>
+
               <div className="mt-5 space-y-2">
                 {CREDIT_GOALS.map((goal) => {
                   const selected = goals.includes(goal);
+
                   return (
                     <button
                       key={goal}
@@ -225,6 +238,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
               <p className="mt-1.5 text-sm text-[#707B75]">
                 Uploading a credit report is never required to explore.
               </p>
+
               <div className="mt-5 space-y-2.5">
                 {[
                   {
@@ -266,6 +280,7 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
               <h1 className="font-display text-2xl font-semibold tracking-tight text-[#202925]">
                 Privacy &amp; consent
               </h1>
+
               <p className="text-sm leading-relaxed text-[#707B75]">
                 We store only the structured credit details you add or upload, retained until you
                 delete them in Settings. Uploaded PDFs remain private and are never accessible via
@@ -295,6 +310,20 @@ export function OnboardingFlow({ initialName, onComplete }: OnboardingFlowProps)
                 <span className="text-sm text-[#202925]">
                   <strong>Optional:</strong> Allow structured finding summaries (without raw PDFs)
                   to be translated into plain-language explanations.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-3 rounded-lg border border-[#E3E7E4] p-4 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentAnalytics}
+                  onChange={(e) => setConsentAnalytics(e.target.checked)}
+                  className="mt-1 h-4 w-4 accent-[#153B32]"
+                />
+                <span className="text-sm text-[#202925]">
+                  <strong>Optional:</strong> Allow anonymous product usage analytics to help us
+                  understand feature adoption and improve the experience. This does not include
+                  your credit score, financial details, or report contents.
                 </span>
               </label>
 
