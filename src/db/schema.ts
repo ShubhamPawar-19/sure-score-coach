@@ -252,6 +252,7 @@ export const recommendations = pgTable(
     completionCriteria: text('completion_criteria').notNull(),
     actionSteps: jsonb('action_steps').$type<string[]>().default([]).notNull(),
     status: text('status').default('not_started').notNull(), // not_started | in_progress | completed | dismissed
+    isCurrent: boolean('is_current').default(true).notNull(),
     dueDate: text('due_date'),
     notes: text('notes'),
     completionEvidence: text('completion_evidence'),

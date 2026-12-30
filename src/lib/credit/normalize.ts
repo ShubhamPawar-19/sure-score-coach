@@ -143,7 +143,9 @@ export function isRevolvingAccount(accountType: AccountType): boolean {
   return accountType === 'credit_card' || accountType === 'overdraft';
 }
 
-export function normalizeAccount(input: Partial<NormalizedAccount> & { lenderName: string }): NormalizedAccount {
+export function normalizeAccount(
+  input: Partial<NormalizedAccount> & { lenderName: string },
+): NormalizedAccount {
   const months: PaymentMonth[] = Array.isArray(input.paymentHistory?.months)
     ? input.paymentHistory.months
     : [];
@@ -152,22 +154,43 @@ export function normalizeAccount(input: Partial<NormalizedAccount> & { lenderNam
   let computedMaxDpd: number | null = input.maxDpd ?? null;
 
   if (months.length > 0) {
-    let missed = 0;
-    let maxDpd = 0;
-    let sawKnown = false;
-    for (const m of months) {
-      if (m.dpd !== null && m.dpd !== undefined) {
-        sawKnown = true;
-        if (m.dpd > 0) missed += 1;
-        if (m.dpd > maxDpd) maxDpd = m.dpd;
-      } else if (['030', '060', '090', '120', 'SMA', 'SUB', 'DBT', 'LSS'].includes(m.status.toUpperCase())) {
-        sawKnown = true;
-        missed += 1;
-      }
+    const knownMissedStatuses = ['SMA', 'SUB', 'DBT', 'LSS'];
+
+    const knownNumericStatuses = new Set(
+      Array.from({ length: 13 }, (_, index) =>
+        String(index * 30).padStart(3, '0'),
+      ),
+    );
+
+    const hasCompleteMissedHistory = months.every((month) => {
+      const status = month.status.toUpperCase();
+
+      return (
+        knownNumericStatuses.has(status) ||
+        status === 'STD' ||
+        knownMissedStatuses.includes(status)
+      );
+    });
+
+    const hasCompleteDpdHistory = months.every(
+      (month) => month.dpd !== null && month.dpd !== undefined,
+    );
+
+    if (hasCompleteMissedHistory && computedMissed === null) {
+      computedMissed = months.filter((month) => {
+        const status = month.status.toUpperCase();
+
+        return (
+          (knownNumericStatuses.has(status) && Number(status) > 0) ||
+          knownMissedStatuses.includes(status)
+        );
+      }).length;
     }
-    if (sawKnown) {
-      computedMissed = computedMissed === null ? missed : Math.max(computedMissed, missed);
-      computedMaxDpd = computedMaxDpd === null ? maxDpd : Math.max(computedMaxDpd, maxDpd);
+
+    if (hasCompleteDpdHistory && computedMaxDpd === null) {
+      computedMaxDpd = Math.max(
+        ...months.map((month) => month.dpd ?? 0),
+      );
     }
   }
 
@@ -184,11 +207,19 @@ export function normalizeAccount(input: Partial<NormalizedAccount> & { lenderNam
     overdueAmount: parseNullableNumber(input.overdueAmount),
     emiAmount: parseNullableNumber(input.emiAmount),
     lastReportedAt: normalizeDateString(input.lastReportedAt),
-    paymentHistory: months.length > 0 ? { months, summaryNote: input.paymentHistory?.summaryNote } : input.paymentHistory ?? null,
+    paymentHistory:
+      months.length > 0
+        ? {
+            months,
+            summaryNote: input.paymentHistory?.summaryNote,
+          }
+        : input.paymentHistory ?? null,
     missedPaymentCount: computedMissed,
     maxDpd: computedMaxDpd,
     ownershipType: normalizeOwnership(input.ownershipType),
-    accountRefMasked: input.accountRefMasked ? String(input.accountRefMasked).slice(-12) : null,
+    accountRefMasked: input.accountRefMasked
+      ? String(input.accountRefMasked).slice(-12)
+      : null,
   };
 }
 

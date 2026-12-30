@@ -135,8 +135,11 @@ export function OverviewPage({
 
   const { latestReport, analysis, actionStats, snapshots, recentActivity } = data;
   const openRecs = data.recommendations.filter(
-    (r) => r.status !== 'completed' && r.status !== 'dismissed'
-  );
+  (r) =>
+    (r.isCurrent || r.status !== 'not_started') &&
+    r.status !== 'completed' &&
+    r.status !== 'dismissed'
+);
   const nextRec = openRecs[0] ?? null;
   const topFindings = analysis.findings.filter((f) => f.severity !== 'info').slice(0, 3);
 

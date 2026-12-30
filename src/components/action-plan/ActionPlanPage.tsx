@@ -81,13 +81,26 @@ export function ActionPlanPage({
   const [noteText, setNoteText] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const filtered = recommendations.filter((r) => (filter === 'all' ? true : r.status === filter));
-  const completedCount = recommendations.filter((r) => r.status === 'completed').length;
-  const openCount = recommendations.filter(
-    (r) => r.status !== 'completed' && r.status !== 'dismissed'
+  const visibleRecommendations = recommendations.filter(
+    (r) => r.isCurrent || r.status !== 'not_started'
+  );
+
+  const filtered = visibleRecommendations.filter((r) =>
+    filter === 'all' ? true : r.status === filter
+  );
+
+  const completedCount = visibleRecommendations.filter(
+    (r) => r.status === 'completed'
   ).length;
-  const highOpenCount = recommendations.filter(
-    (r) => r.priority === 'high' && r.status !== 'completed' && r.status !== 'dismissed'
+
+  const openCount = visibleRecommendations.filter(
+    (r) => r.status === 'not_started' || r.status === 'in_progress'
+  ).length;
+
+  const highOpenCount = visibleRecommendations.filter(
+    (r) =>
+      r.priority === 'high' &&
+      (r.status === 'not_started' || r.status === 'in_progress')
   ).length;
 
   const updateStatus = async (
@@ -166,14 +179,14 @@ export function ActionPlanPage({
                 onOpenDispute={
                   onOpenDispute || onNavigate
                     ? () => {
-                        if (onOpenDispute) {
-                          onOpenDispute(
-                            buildDisputePrefillFromRecommendation(rec, findings, accounts)
-                          );
-                        } else if (onNavigate) {
-                          onNavigate('/disputes');
-                        }
+                      if (onOpenDispute) {
+                        onOpenDispute(
+                          buildDisputePrefillFromRecommendation(rec, findings, accounts)
+                        );
+                      } else if (onNavigate) {
+                        onNavigate('/disputes');
                       }
+                    }
                     : undefined
                 }
                 onSetReminder={onNavigate ? () => onNavigate('/reminders') : undefined}
@@ -211,11 +224,10 @@ export function ActionPlanPage({
                 key={item.id}
                 type="button"
                 onClick={() => setFilter(item.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  filter === item.id
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${filter === item.id
                     ? 'bg-white text-[#202925] shadow-xs'
                     : 'text-[#707B75] hover:text-[#202925]'
-                }`}
+                  }`}
               >
                 {item.label}
               </button>
@@ -228,7 +240,7 @@ export function ActionPlanPage({
       {recommendations.length > 0 && (
         <section className="surface-panel p-5">
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-            <FinancialMetric label="Total recommendations" value={recommendations.length} />
+            <FinancialMetric label="Total recommendations" value={visibleRecommendations.length} />
             <FinancialMetric label="Open actions" value={openCount} />
             <FinancialMetric
               label="High priority open"

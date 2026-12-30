@@ -95,6 +95,81 @@ describe('Payment history & overdue rules', () => {
     expect(history.findings[0].description.toLowerCase()).toContain('does not automatically erase');
   });
 
+    it('computes zero missed payments and zero DPD for complete STD history', () => {
+    const account = normalizeAccount({
+      lenderName: 'Standard History Bank',
+      accountType: 'credit_card',
+      accountStatus: 'active',
+      paymentHistory: {
+        months: [
+          { month: '2026-10', status: 'STD', dpd: 0 },
+          { month: '2026-11', status: 'STD', dpd: 0 },
+          { month: '2026-12', status: 'STD', dpd: 0 },
+        ],
+      },
+    });
+
+    expect(account.missedPaymentCount).toBe(0);
+    expect(account.maxDpd).toBe(0);
+  });
+
+  it('keeps summary values unknown when payment history contains CLOSED months', () => {
+    const account = normalizeAccount({
+      lenderName: 'Closed Loan Bank',
+      accountType: 'personal_loan',
+      accountStatus: 'closed',
+      paymentHistory: {
+        months: [
+          { month: '2026-10', status: 'CLOSED', dpd: null },
+          { month: '2026-11', status: 'CLOSED', dpd: null },
+          { month: '2026-12', status: 'STD', dpd: 0 },
+        ],
+      },
+    });
+
+    expect(account.missedPaymentCount).toBeNull();
+    expect(account.maxDpd).toBeNull();
+  });
+
+  it('keeps summary values unknown when payment history contains XXX months', () => {
+    const account = normalizeAccount({
+      lenderName: 'Incomplete History Bank',
+      accountType: 'credit_card',
+      accountStatus: 'active',
+      paymentHistory: {
+        months: [
+          { month: '2026-10', status: 'STD', dpd: 0 },
+          { month: '2026-11', status: 'XXX', dpd: null },
+          { month: '2026-12', status: 'STD', dpd: 0 },
+        ],
+      },
+    });
+
+    expect(account.missedPaymentCount).toBeNull();
+    expect(account.maxDpd).toBeNull();
+  });
+
+  it('flags incomplete payment history without reporting a false late payment', () => {
+    const account = normalizeAccount({
+      lenderName: 'Unknown History Bank',
+      accountType: 'personal_loan',
+      accountStatus: 'closed',
+      paymentHistory: {
+        months: [
+          { month: '2026-10', status: 'CLOSED', dpd: null },
+          { month: '2026-11', status: 'CLOSED', dpd: null },
+        ],
+      },
+    });
+
+    const history = evaluatePaymentHistoryFindings([account]);
+
+    expect(history.historicalLateAccounts).toBe(0);
+    expect(history.findings).toHaveLength(1);
+    expect(history.findings[0].findingType).toBe('missing_payment_history');
+    expect(history.findings[0].description).toContain('does not indicate missed payments');
+  });
+
   it('flags active overdue balances as high severity', () => {
     const accounts = [
       normalizeAccount({

@@ -261,9 +261,9 @@ function hasDatabaseEnvVars(): boolean {
   if (process.env['DATABASE_URL']?.trim()) return true;
   return Boolean(
     process.env['SQL_HOST']?.trim() &&
-      process.env['SQL_USER']?.trim() &&
-      process.env['SQL_PASSWORD']?.trim() &&
-      process.env['SQL_DB_NAME']?.trim()
+    process.env['SQL_USER']?.trim() &&
+    process.env['SQL_PASSWORD']?.trim() &&
+    process.env['SQL_DB_NAME']?.trim()
   );
 }
 
@@ -425,6 +425,7 @@ CREATE TABLE IF NOT EXISTS recommendations (
   completion_criteria TEXT NOT NULL,
   action_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
   status TEXT NOT NULL DEFAULT 'not_started',
+    is_current BOOLEAN NOT NULL DEFAULT true,
   due_date TEXT,
   notes TEXT,
   completion_evidence TEXT,

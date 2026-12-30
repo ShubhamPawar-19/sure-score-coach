@@ -137,61 +137,68 @@ describe('resolveDatabaseConfig (Supabase DATABASE_URL + legacy SQL_*)', () => {
 });
 
 describe('reviewed Drizzle SQL migrations (isolated PGlite PostgreSQL simulation)', () => {
-  it('applies migrations 0000 through 0003 cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
+  it('applies migrations 0000 through 0004 cleanly and enforces relationships, RLS, and cross-user isolation', async () => {
     const pglite = new PGlite();
     const db = drizzle(pglite, { schema });
 
     try {
-      const m0 = fs.readFileSync(
-        path.resolve(process.cwd(), 'drizzle/0000_initial_schema.sql'),
-        'utf8'
-      );
+      const migrationFiles = [
+        '0000_initial_schema.sql',
+        '0001_supabase_rls_lockdown.sql',
+        '0002_soft_ender_wiggin.sql',
+        '0003_allow_unknown_report_date.sql',
+        '0004_magical_boomerang.sql',
+      ];
 
-      const m1 = fs.readFileSync(
-        path.resolve(process.cwd(), 'drizzle/0001_supabase_rls_lockdown.sql'),
-        'utf8'
-      );
+      for (const file of migrationFiles) {
+        const sql = fs.readFileSync(
+          path.resolve(process.cwd(), 'drizzle', file),
+          'utf8',
+        );
 
-      const m2 = fs.readFileSync(
-        path.resolve(process.cwd(), 'drizzle/0002_soft_ender_wiggin.sql'),
-        'utf8'
-      );
-
-      const m3 = fs.readFileSync(
-  path.resolve(process.cwd(), 'drizzle/0003_allow_unknown_report_date.sql'),
-  'utf8'
-);
-
-      for (const stmt of splitDrizzleStatements(m0)) {
-        await pglite.exec(stmt);
+        for (const stmt of splitDrizzleStatements(sql)) {
+          await pglite.exec(stmt);
+        }
       }
 
-      for (const stmt of splitDrizzleStatements(m1)) {
-        await pglite.exec(stmt);
-      }
+      // Verify report_date is nullable after migrations.
+      const reportDateColumn = await pglite.query<{
+        is_nullable: string;
+      }>(
+        `SELECT is_nullable
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'credit_reports'
+           AND column_name = 'report_date';`,
+      );
 
-      for (const stmt of splitDrizzleStatements(m2)) {
-        await pglite.exec(stmt);
-      }
+      expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
 
-      for (const stmt of splitDrizzleStatements(m3)) {
-  await pglite.exec(stmt);
-}
+      // Verify recommendations.is_current after migration 0004.
+      const isCurrentColumn = await pglite.query<{
+        column_default: string | null;
+        is_nullable: string;
+      }>(
+        `SELECT column_default, is_nullable
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'recommendations'
+           AND column_name = 'is_current';`,
+      );
 
-// Verify report_date is nullable after migration 0003.
-const reportDateColumn = await pglite.query<{ is_nullable: string }>(
-  `SELECT is_nullable
-   FROM information_schema.columns
-   WHERE table_schema = 'public'
-     AND table_name = 'credit_reports'
-     AND column_name = 'report_date';`
-);
-
-expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
+      expect(isCurrentColumn.rows).toHaveLength(1);
+      expect(isCurrentColumn.rows[0]?.is_nullable).toBe('NO');
+      expect(isCurrentColumn.rows[0]?.column_default).toContain('true');
 
       // Confirm all 16 public tables exist and have RLS enabled.
-      const tableRes = await pglite.query<{ tablename: string; rowsecurity: boolean }>(
-        `SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;`
+      const tableRes = await pglite.query<{
+        tablename: string;
+        rowsecurity: boolean;
+      }>(
+        `SELECT tablename, rowsecurity
+         FROM pg_tables
+         WHERE schemaname = 'public'
+         ORDER BY tablename;`,
       );
 
       expect(tableRes.rows.length).toBe(16);
@@ -201,7 +208,9 @@ expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
       }
 
       const policyRes = await pglite.query<{ count: string }>(
-        `SELECT COUNT(*)::text AS count FROM pg_policies WHERE schemaname = 'public';`
+        `SELECT COUNT(*)::text AS count
+         FROM pg_policies
+         WHERE schemaname = 'public';`,
       );
 
       expect(policyRes.rows[0].count).toBe('0');
@@ -237,8 +246,8 @@ expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
         .where(
           and(
             eq(schema.financialProfiles.id, profileA.id),
-            eq(schema.financialProfiles.userId, userB.id)
-          )
+            eq(schema.financialProfiles.userId, userB.id),
+          ),
         );
 
       expect(bProfiles).toEqual([]);
@@ -280,8 +289,8 @@ expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
         .where(
           and(
             eq(schema.creditReports.id, reportA.id),
-            eq(schema.creditReports.userId, userB.id)
-          )
+            eq(schema.creditReports.userId, userB.id),
+          ),
         );
 
       expect(bReports).toEqual([]);
@@ -292,8 +301,8 @@ expect(reportDateColumn.rows[0]?.is_nullable).toBe('YES');
         .where(
           and(
             eq(schema.creditAccounts.id, accA.id),
-            eq(schema.creditAccounts.userId, userB.id)
-          )
+            eq(schema.creditAccounts.userId, userB.id),
+          ),
         );
 
       expect(bAccounts).toEqual([]);

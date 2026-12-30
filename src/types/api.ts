@@ -109,6 +109,7 @@ export interface RecommendationRow {
   completionCriteria: string;
   actionSteps: string[];
   status: 'not_started' | 'in_progress' | 'completed' | 'dismissed' | string;
+  isCurrent: boolean;
   dueDate: string | null;
   notes: string | null;
   completionEvidence: string | null;

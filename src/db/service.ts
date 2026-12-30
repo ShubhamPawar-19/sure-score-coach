@@ -26,6 +26,15 @@ import { normalizeReport } from '../lib/credit/normalize.ts';
 import type { NormalizedReport } from '../lib/credit/types.ts';
 import { deletePrivateFile } from '../lib/security/storage.ts';
 
+function isValidReportDate(date: string | null): date is string {
+  return (
+    date !== null &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    !Number.isNaN(Date.parse(`${date}T00:00:00.000Z`)) &&
+    new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date
+  );
+}
+
 function sanitizeDbError(context: string, error: unknown): Error {
   console.error(`[DB] ${context}:`, error);
   return new Error('Database operation failed. Please try again later.', { cause: error });
@@ -193,18 +202,18 @@ export async function runAndPersistAnalysis(
 
   const { reportRow, normalized } = loaded;
 
-const [financialProfile] = await db
-  .select()
-  .from(financialProfiles)
-  .where(eq(financialProfiles.userId, userId))
-  .limit(1);
+  const [financialProfile] = await db
+    .select()
+    .from(financialProfiles)
+    .where(eq(financialProfiles.userId, userId))
+    .limit(1);
 
-const affordability = calculateAffordability(financialProfile ?? null);
+  const affordability = calculateAffordability(financialProfile ?? null);
 
-const analysis = analyzeCreditReport(normalized, {
-  status: affordability.status,
-  affordableExtraRepayment: affordability.affordableExtraRepayment,
-});
+  const analysis = analyzeCreditReport(normalized, {
+    status: affordability.status,
+    affordableExtraRepayment: affordability.affordableExtraRepayment,
+  });
 
   const createRecs = options?.createRecommendations ?? true;
   const createSnap = options?.createSnapshot ?? true;
@@ -236,79 +245,142 @@ const analysis = analyzeCreditReport(normalized, {
     }
 
     if (createRecs) {
-  const existingRecommendations = await db
-    .select()
-    .from(recommendations)
-    .where(
-      and(
-        eq(recommendations.reportId, reportId),
-        eq(recommendations.userId, userId)
-      )
-    );
+      // Only compare reports belonging to the same user and bureau.
+      const sameBureauReports = await db
+        .select({
+          id: creditReports.id,
+          reportDate: creditReports.reportDate,
+        })
+        .from(creditReports)
+        .where(
+          and(
+            eq(creditReports.userId, userId),
+            eq(creditReports.bureau, reportRow.bureau),
+            eq(creditReports.extractionStatus, 'completed')
+          )
+        );
 
-  const existingByTitle = new Map(
-    existingRecommendations.map((rec) => [rec.title, rec])
-  );
+      const isValidReportDate = (date: string | null): date is string =>
+        date !== null &&
+        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        !Number.isNaN(Date.parse(`${date}T00:00:00.000Z`)) &&
+        new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date;
 
-  for (const rec of analysis.recommendations) {
-    const findingId =
-      rec.findingIndex !== null && insertedFindings[rec.findingIndex]
-        ? insertedFindings[rec.findingIndex].id
-        : null;
+      const otherReports = sameBureauReports.filter(
+        (report) => report.id !== reportId
+      );
 
-    const existing = existingByTitle.get(rec.title);
+      const currentDate = reportRow.reportDate;
 
-    if (existing) {
-      // Refresh generated content only for recommendations not yet started.
-      // Preserve status, due date, notes, and other user-owned fields.
-      if (existing.status === 'not_started') {
-        await db
-          .update(recommendations)
-          .set({
-            findingId,
-            description: rec.description,
-            whyItMatters: rec.whyItMatters,
-            priority: rec.priority,
-            category: rec.category,
-            difficulty: rec.difficulty,
-            estimatedEffort: rec.estimatedEffort,
-            expectedOutcome: rec.expectedOutcome,
-            limitations: rec.limitations,
-            completionCriteria: rec.completionCriteria,
-            actionSteps: rec.actionSteps,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(recommendations.id, existing.id),
-              eq(recommendations.userId, userId)
-            )
-          );
+      // If any report has an unknown date, we cannot safely establish
+      // which report is the latest.
+      const canDetermineLatest =
+        isValidReportDate(currentDate) &&
+        otherReports.every((report) => isValidReportDate(report.reportDate));
+
+      const isLatestReport =
+        canDetermineLatest &&
+        otherReports.every(
+          (report) => report.reportDate! <= currentDate
+        );
+
+      // Supersede only older reports' unstarted recommendations.
+      if (isLatestReport) {
+        const olderReportIds = otherReports
+          .filter((report) => report.reportDate! < currentDate)
+          .map((report) => report.id);
+
+        for (const olderReportId of olderReportIds) {
+          await db
+            .update(recommendations)
+            .set({
+              isCurrent: false,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(recommendations.userId, userId),
+                eq(recommendations.reportId, olderReportId),
+                eq(recommendations.status, 'not_started')
+              )
+            );
+        }
       }
 
-      // Never overwrite in-progress, completed, or dismissed recommendations.
-      continue;
-    }
+      const existingRecommendations = await db
+        .select()
+        .from(recommendations)
+        .where(
+          and(
+            eq(recommendations.reportId, reportId),
+            eq(recommendations.userId, userId)
+          )
+        );
 
-    await db.insert(recommendations).values({
-      userId,
-      reportId,
-      findingId,
-      title: rec.title,
-      description: rec.description,
-      whyItMatters: rec.whyItMatters,
-      priority: rec.priority,
-      category: rec.category,
-      difficulty: rec.difficulty,
-      estimatedEffort: rec.estimatedEffort,
-      expectedOutcome: rec.expectedOutcome,
-      limitations: rec.limitations,
-      completionCriteria: rec.completionCriteria,
-      actionSteps: rec.actionSteps,
-      status: 'not_started',
-    });
-  }
-}
+      const existingByTitle = new Map(
+        existingRecommendations.map((rec) => [rec.title, rec])
+      );
+
+      for (const rec of analysis.recommendations) {
+        const findingId =
+          rec.findingIndex !== null && insertedFindings[rec.findingIndex]
+            ? insertedFindings[rec.findingIndex].id
+            : null;
+
+        const existing = existingByTitle.get(rec.title);
+
+        if (existing) {
+          // Refresh generated content only for unstarted recommendations.
+          // Preserve user-owned fields and all started/completed history.
+          if (existing.status === 'not_started') {
+            await db
+              .update(recommendations)
+              .set({
+                findingId,
+                description: rec.description,
+                whyItMatters: rec.whyItMatters,
+                priority: rec.priority,
+                category: rec.category,
+                difficulty: rec.difficulty,
+                estimatedEffort: rec.estimatedEffort,
+                expectedOutcome: rec.expectedOutcome,
+                limitations: rec.limitations,
+                completionCriteria: rec.completionCriteria,
+                actionSteps: rec.actionSteps,
+                isCurrent: isLatestReport,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(recommendations.id, existing.id),
+                  eq(recommendations.userId, userId)
+                )
+              );
+          }
+
+          continue;
+        }
+
+        await db.insert(recommendations).values({
+          userId,
+          reportId,
+          findingId,
+          title: rec.title,
+          description: rec.description,
+          whyItMatters: rec.whyItMatters,
+          priority: rec.priority,
+          category: rec.category,
+          difficulty: rec.difficulty,
+          estimatedEffort: rec.estimatedEffort,
+          expectedOutcome: rec.expectedOutcome,
+          limitations: rec.limitations,
+          completionCriteria: rec.completionCriteria,
+          actionSteps: rec.actionSteps,
+          status: 'not_started',
+          isCurrent: isLatestReport,
+        });
+      }
+    }
 
     if (createSnap) {
       await db
@@ -583,6 +655,20 @@ export async function getDashboardData(userId: number) {
     const confirmedReports = reports.filter((r) => r.extractionStatus === 'completed');
     const pendingReviewCount = reports.length - confirmedReports.length;
 
+    const allConfirmedReportsHaveValidDates = confirmedReports.every(
+      (report) => isValidReportDate(report.reportDate)
+    );
+
+    const orderedConfirmedReports = allConfirmedReportsHaveValidDates
+      ? [...confirmedReports].sort((a, b) => {
+        const dateDifference = b.reportDate!.localeCompare(a.reportDate!);
+
+        return dateDifference !== 0
+          ? dateDifference
+          : b.createdAt.getTime() - a.createdAt.getTime();
+      })
+      : confirmedReports;
+
     if (confirmedReports.length === 0) {
       return {
         hasReport: false,
@@ -602,30 +688,34 @@ export async function getDashboardData(userId: number) {
       };
     }
 
-    const latestRow = confirmedReports[0];
-const loadedLatest = await loadNormalizedReportById(userId, latestRow.id);
+    const latestRow = orderedConfirmedReports[0];
+    const loadedLatest = await loadNormalizedReportById(userId, latestRow.id);
 
-const [financialProfile] = await db
-  .select()
-  .from(financialProfiles)
-  .where(eq(financialProfiles.userId, userId))
-  .limit(1);
+    const [financialProfile] = await db
+      .select()
+      .from(financialProfiles)
+      .where(eq(financialProfiles.userId, userId))
+      .limit(1);
 
-const affordability = calculateAffordability(financialProfile ?? null);
+    const affordability = calculateAffordability(financialProfile ?? null);
 
-const analysis = loadedLatest
-  ? analyzeCreditReport(loadedLatest.normalized, {
-      status: affordability.status,
-      affordableExtraRepayment: affordability.affordableExtraRepayment,
-    })
-  : null;
+    const analysis = loadedLatest
+      ? analyzeCreditReport(loadedLatest.normalized, {
+        status: affordability.status,
+        affordableExtraRepayment: affordability.affordableExtraRepayment,
+      })
+      : null;
 
     const latestFindings = await db
       .select()
       .from(creditFindings)
       .where(and(eq(creditFindings.reportId, latestRow.id), eq(creditFindings.userId, userId)));
 
-    const activeRecs = allRecs.filter((r) => r.status !== 'dismissed');
+    const activeRecs = allRecs.filter(
+      (r) =>
+        r.status !== 'dismissed' &&
+        (r.status !== 'not_started' || r.isCurrent)
+    );
     const today = new Date().toISOString().slice(0, 10);
     const completed = activeRecs.filter((r) => r.status === 'completed').length;
     const inProgress = activeRecs.filter((r) => r.status === 'in_progress').length;
@@ -636,7 +726,10 @@ const analysis = loadedLatest
 
     let comparison = null;
     if (confirmedReports.length >= 2) {
-      const loadedPrev = await loadNormalizedReportById(userId, confirmedReports[1].id);
+      const loadedPrev = await loadNormalizedReportById(
+        userId,
+        orderedConfirmedReports[1].id
+      );
       if (loadedPrev && loadedLatest) {
         comparison = compareReports(loadedPrev.normalized, loadedLatest.normalized);
       }
